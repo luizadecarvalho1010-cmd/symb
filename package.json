@@ -1,0 +1,13 @@
+{
+  "name": "symb",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev": "pnpm --filter @symb/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:test:setup": "bash scripts/test-db.sh",
+    "token:create": "pnpm --filter @symb/web token:create"
+  }
+}

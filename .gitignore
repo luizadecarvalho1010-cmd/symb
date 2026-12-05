@@ -1,0 +1,14 @@
+node_modules
+.next
+dist
+.output
+.wxt
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+supabase/.temp
+supabase/.branches
+coverage
+.pgtest
+next-env.d.ts

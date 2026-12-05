@@ -302,6 +302,48 @@ test("busca: enquanto digita, sem acento, com trecho, filtros e parecidos", asyn
   await expect(page.locator("[data-item-type]")).toHaveCount(1);
 });
 
+test("ideias relacionadas e embaralhar a partir de um item (vetores sintéticos)", async () => {
+  const { item: garden } = await apiPost("/api/items", {
+    type: "note",
+    note: "Jardim como abrigo: plantar devagar para escapar do barulho da cidade.",
+  });
+
+  // O indexador do navegador roda o worker de verdade; sem modelo disponível, ele avisa e não trava nada.
+  await page.goto("/");
+  await expect(page.getByTestId("embedding-sync")).toContainText("Não foi possível indexar", { timeout: 30_000 });
+
+  // Vetores sintéticos: tudo que fala de jardim aponta para o mesmo lado; o resto, cada um para um lado.
+  const dims = 384;
+  const vec = (axis: number, jitter: number) => {
+    const v = Array.from({ length: dims }, (_, i) => (i === axis ? 1 : 0) + (((i * 7 + jitter * 13) % 11) - 5) * 0.004);
+    const n = Math.hypot(...v);
+    return v.map((x) => x / n);
+  };
+  let other = 10;
+  for (;;) {
+    const res = await page.request.get("/api/embeddings/pending?limit=64", { headers: { authorization: `Bearer ${token}` } });
+    const { model, items } = (await res.json()) as { model: string; items: { id: string; updatedAt: string; text: string }[] };
+    if (!items.length) break;
+    await apiPost("/api/embeddings", {
+      model,
+      items: items.map((it, i) => ({
+        id: it.id,
+        updatedAt: it.updatedAt,
+        embedding: /jardi/i.test(it.text) ? vec(0, i) : vec(other++ % dims, i),
+      })),
+    });
+  }
+
+  await page.goto(`/items/${garden.id}`);
+  const related = page.getByTestId("related-ideas");
+  await expect(related).toContainText("Jardins lentos");
+  await expect(related).not.toContainText("Nota de volume"); // abaixo do piso de similaridade
+  await shot("08a-related-ideas");
+
+  await page.getByRole("link", { name: "Embaralhar a partir daqui" }).click();
+  await expect(page).toHaveURL(new RegExp(`/shuffle\\?from=${garden.id}`));
+});
+
 test("exporta JSON e Markdown", async () => {
   await page.goto("/settings");
   const [json] = await Promise.all([page.waitForEvent("download"), page.getByText("Baixar JSON").click()]);

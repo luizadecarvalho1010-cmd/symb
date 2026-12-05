@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { EmbeddingSettings } from "@/components/settings/embedding-settings";
 import { TokenManager } from "@/components/settings/token-manager";
 import { getSql } from "@/lib/db";
 import { plural } from "@/lib/format";
 import { requireUser } from "@/lib/session";
+import { embeddingStatus } from "@/server/embeddings";
 import { listTokens } from "@/server/tokens";
 
 export const metadata: Metadata = { title: "Configurações" };
@@ -11,8 +13,9 @@ export const metadata: Metadata = { title: "Configurações" };
 export default async function SettingsPage() {
   const user = await requireUser();
   const sql = getSql();
-  const [tokens, [stats]] = await Promise.all([
+  const [tokens, embeddings, [stats]] = await Promise.all([
     listTokens(sql, user.id),
+    embeddingStatus(sql, user.id),
     sql<{ items: number; collections: number; tags: number }[]>`
       select (select count(*)::int from public.items where user_id = ${user.id}) as items,
              (select count(*)::int from public.collections where user_id = ${user.id}) as collections,
@@ -28,6 +31,13 @@ export default async function SettingsPage() {
         description="A extensão salva páginas, trechos e imagens usando um token pessoal. Crie um, cole nas opções da extensão e pronto. Um token por navegador facilita revogar só um."
       >
         <TokenManager tokens={tokens} />
+      </Section>
+
+      <Section
+        title="Ideias relacionadas"
+        description="Cada item vira uma representação do seu sentido, usada para mostrar ideias relacionadas, embaralhar a partir de um item e buscar por sentido. Itens novos ou editados entram na fila sozinhos."
+      >
+        <EmbeddingSettings initial={embeddings} />
       </Section>
 
       <Section

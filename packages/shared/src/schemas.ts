@@ -274,6 +274,8 @@ export interface ApiError {
 
 export const shuffleQuerySchema = z.object({
   n: z.coerce.number().int().min(1).max(50).default(12),
+  /** "a partir deste item": sorteia entre os de ideia mais próxima */
+  from: z.uuid().optional(),
   type: itemTypeSchema.optional(),
   collection: z.uuid().optional(),
   tag: z.uuid().optional(),

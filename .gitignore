@@ -15,3 +15,6 @@ next-env.d.ts
 e2e/.output
 test-results
 playwright-report
+
+# Runtime WebAssembly do modelo de embeddings (copiado de node_modules no dev/build)
+apps/web/public/ort/

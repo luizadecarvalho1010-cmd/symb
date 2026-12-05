@@ -3,12 +3,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LibraryGrid } from "@/components/library-grid";
 import { SearchTermsProvider } from "@/components/marked";
+import { SemanticResults } from "@/components/search/semantic-results";
 import { getSql } from "@/lib/db";
 import { plural, TYPE_LABEL_PLURAL } from "@/lib/format";
 import { requireUser } from "@/lib/session";
+import { embeddingStatus } from "@/server/embeddings";
 import { searchItems } from "@/server/search";
 
-type Search = { q?: string; type?: string; tag?: string; collection?: string };
+type Search = { q?: string; type?: string; tag?: string; collection?: string; modo?: string };
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Search> }): Promise<Metadata> {
   const { q } = await searchParams;
@@ -21,13 +23,15 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const q = (raw.q ?? "").trim();
   if (!q) return <SearchHelp />;
 
+  const semantic = raw.modo === "sentido";
   const parsed = searchQuerySchema.safeParse({ q, type: raw.type, tag: raw.tag, collection: raw.collection });
-  if (!parsed.success || !parseSearch(q).tsquery) return <SearchHelp query={q} />;
+  if (!parsed.success || (!semantic && !parseSearch(q).tsquery)) return <SearchHelp query={q} />;
   const query = parsed.data;
   const sql = getSql();
 
-  const [page, [tag]] = await Promise.all([
-    searchItems(sql, user.id, query),
+  const [page, status, [tag]] = await Promise.all([
+    semantic ? null : searchItems(sql, user.id, query),
+    semantic ? embeddingStatus(sql, user.id) : null,
     query.tag
       ? sql<{ name: string }[]>`select name from public.tags where id = ${query.tag} and user_id = ${user.id}`
       : Promise.resolve([] as { name: string }[]),
@@ -37,6 +41,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   if (query.type) qs.set("type", query.type);
   if (query.tag) qs.set("tag", query.tag);
   if (query.collection) qs.set("collection", query.collection);
+  if (semantic) qs.set("modo", "sentido");
   const href = (changes: Record<string, string | null>) => {
     const p = new URLSearchParams(qs);
     for (const [k, v] of Object.entries(changes)) (v ? p.set(k, v) : p.delete(k));
@@ -46,6 +51,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="flex rounded-full border border-line p-0.5 text-[13px]" role="group" aria-label="Modo de busca">
+          <ModeLink href={href({ modo: null })} active={!semantic} title="Palavras exatas (e começos de palavra)">
+            Palavras
+          </ModeLink>
+          <ModeLink href={href({ modo: "sentido" })} active={semantic} title="Ideias parecidas, mesmo com outras palavras">
+            Sentido
+          </ModeLink>
+        </div>
         <div className="flex flex-wrap gap-1.5 text-[13.5px]">
           <Chip href={href({ type: null })} active={!query.type}>
             Tudo
@@ -66,7 +79,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           </Link>
         )}
         <p className="ml-auto text-[13px] text-muted" role="status" data-testid="search-count">
-          {page.approximate
+          {!page
+            ? `Mais próximos de “${q}”`
+            : page.approximate
             ? `Nada exato para “${q}”. Parecidos:`
             : page.total
               ? `${plural(page.total, "resultado", "resultados")} para “${q}”`
@@ -74,9 +89,18 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         </p>
       </div>
 
-      {page.items.length === 0 ? (
+      {!page ? (
+        <SemanticResults
+          q={q}
+          filters={{ type: query.type, tag: query.tag, collection: query.collection }}
+          status={status!}
+        />
+      ) : page.items.length === 0 ? (
         <div className="space-y-3 py-24 text-center">
           <p className="font-serif text-lg italic text-muted">Nada encontrado para “{q}”.</p>
+          <Link href={href({ modo: "sentido" })} className="block text-sm text-accent underline underline-offset-4">
+            Buscar ideias parecidas
+          </Link>
           {(query.type || query.tag) && (
             <Link href={`/search?q=${encodeURIComponent(q)}`} className="text-sm text-accent underline underline-offset-4">
               Buscar em tudo
@@ -122,6 +146,20 @@ function SearchHelp({ query }: { query?: string }) {
         ))}
       </dl>
     </div>
+  );
+}
+
+function ModeLink({ href, active, title, children }: { href: string; active: boolean; title: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      title={title}
+      aria-current={active ? "true" : undefined}
+      className={`rounded-full px-3 py-1 transition-colors ${active ? "bg-sunken text-ink" : "text-muted hover:text-ink"}`}
+    >
+      {children}
+    </Link>
   );
 }
 

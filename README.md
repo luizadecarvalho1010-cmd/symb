@@ -2,7 +2,7 @@
 
 Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (links, trechos, imagens, notas), reencontre depois e descubra conexões entre elas. Uso pessoal, um único usuário, **sem limite de itens**.
 
-> Status: **etapas (a) a (e) concluídas**: banco de dados, API, app web, extensão do Chrome salvando páginas, destaques e imagens (com cópia no Storage) e busca de texto. Itens relacionados e busca semântica chegam na etapa (f).
+> Status: **etapas (a) a (f) concluídas**: banco de dados, API, app web, extensão do Chrome salvando páginas, destaques e imagens (com cópia no Storage), busca de texto e ideias relacionadas / busca por sentido com um modelo local gratuito.
 
 <p>
   <img src="docs/screenshots/02a-library-mixed.png" alt="Biblioteca" width="49%">
@@ -16,7 +16,7 @@ Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (link
 | (c) | Extensão do Chrome salvando links | ✅ |
 | (d) | Highlights e imagens | ✅ |
 | (e) | Busca de texto | ✅ |
-| (f) | Embeddings, relacionados, busca semântica e shuffle | ⏳ |
+| (f) | Embeddings, relacionados, busca semântica e shuffle | ✅ |
 
 ## Estrutura
 
@@ -123,8 +123,10 @@ Qualquer outro e-mail recebe a mesma mensagem de "confira seu e-mail", mas nenhu
 | **Coleções** | Criar, abrir, renomear, descrever, apagar (os itens continuam) |
 | **Tags** | Renomear, juntar várias em uma, apagar |
 | **Busca** (`/search`, tecla **/** ou **⌘/Ctrl+K**) | Resultados enquanto você digita, por relevância, com os termos marcados e o trecho do artigo onde aparecem. Combina com os filtros de tipo e tag. Veja [Busca](#busca) |
-| **Shuffle** | Seis itens ao acaso; **espaço** embaralha de novo |
-| **Configurações** | Criar e revogar tokens da extensão, exportar tudo (JSON ou Markdown), sair |
+| **Ideias relacionadas** (no item) | Até 6 itens de sentido parecido, de outras fontes, e o link **Embaralhar a partir daqui**. Veja [Ideias relacionadas](#ideias-relacionadas-e-busca-por-sentido) |
+| **Busca por sentido** (`/search`, aba **Sentido**) | Acha itens pelo assunto, mesmo sem as palavras exatas |
+| **Shuffle** | Seis itens ao acaso; **espaço** embaralha de novo. Vindo de um item (`/shuffle?from=`), embaralha entre os parecidos com ele |
+| **Configurações** | Criar e revogar tokens da extensão, ver o progresso da indexação de ideias (pausar neste navegador, reindexar), exportar tudo (JSON ou Markdown), sair |
 
 O app segue o tema claro/escuro do sistema.
 
@@ -224,7 +226,14 @@ Todas as rotas aceitam `Authorization: Bearer symb_...` (token pessoal) **ou** a
 | POST | `/api/items` | Cria um item (veja os tipos abaixo). `201` = novo, `200` + `deduped: true` = URL já existia |
 | GET | `/api/items/lookup?url=` | "Esta página já está salva?" + quantos destaques ela tem |
 | GET | `/api/search?q=&type=&collection=&tag=&limit=&cursor=` | Busca de texto, por relevância. Cada item traz `snippet` (trecho do artigo); a primeira página traz `total`; `approximate: true` quando não houve resultado exato e vieram parecidos |
-| GET | `/api/shuffle?n=12&type=&collection=&tag=` | Itens aleatórios |
+| GET | `/api/shuffle?n=12&type=&collection=&tag=&from=` | Itens aleatórios. Com `from=<id>`, sorteia entre os 30 mais parecidos com esse item |
+| GET | `/api/items/:id/related?limit=` | Ideias relacionadas: `{status: ready\|pending\|unavailable, items}` (cada item com `similarity`) |
+| POST | `/api/search/semantic` | Busca por sentido: `{q}` (provedor OpenAI) ou `{embedding: [384 números]}` (provedor local, calculado no navegador), + filtros, `limit`, `cursor` |
+| GET / POST | `/api/embeddings` | Situação da indexação (provedor, modelo, contagens) / grava vetores calculados no navegador `{model, items: [{id, updatedAt, embedding}]}` |
+| GET | `/api/embeddings/pending?limit=` | Próximos itens a indexar, com o texto a usar |
+| POST | `/api/embeddings/reset` | Põe tudo na fila de novo |
+| POST | `/api/jobs/embeddings` | Provedor OpenAI: indexa um lote no servidor |
+| GET | `/api/cron` | Tarefa diária (Vercel Cron, com `CRON_SECRET`): imagens que falharam + indexação no servidor |
 | GET | `/api/export?format=json\|markdown` | Exporta tudo, em streaming (ver abaixo) |
 | GET | `/api/media/<user_id>/<arquivo>` | Serve uma imagem guardada no Storage (só para você) |
 | POST | `/api/jobs/media` | Tenta de novo copiar as imagens que falharam (até 3 tentativas por item) |
@@ -299,11 +308,30 @@ A busca procura em títulos, tags, destaques, notas, descrições, texto alterna
   <img src="docs/screenshots/07b-search-mobile.png" alt="Busca no celular" width="24%">
 </p>
 
+## Ideias relacionadas e busca por sentido
+
+Cada item vira um vetor de 384 números que representa o sentido do texto (título, destaque, nota, descrição e começo do artigo). Itens com vetores próximos falam de coisas parecidas, mesmo com palavras diferentes, inclusive entre português e inglês. O Postgres guarda os vetores (`pgvector`, índice HNSW) e responde em milissegundos.
+
+**Provedor padrão: modelo local, gratuito e sem chave.** O modelo [`multilingual-e5-small`](https://huggingface.co/Xenova/multilingual-e5-small) roda **no seu navegador** (WebAssembly, num Web Worker, sem travar a página):
+
+- na primeira vez, o navegador baixa o modelo (**~120 MB**, do Hugging Face) e guarda em cache; das próximas vezes, abre na hora;
+- enquanto o app está aberto, um indexador discreto (aviso no canto inferior esquerdo) calcula os vetores dos itens novos ou editados e manda para o servidor. Itens salvos pela extensão entram na fila e são indexados na próxima vez que você abrir o app;
+- em Configurações → Ideias relacionadas dá para ver o progresso, pausar a indexação neste navegador (por exemplo, no celular) e reindexar tudo;
+- conexões com "economia de dados" ligada não baixam o modelo, a menos que você ative a indexação ali.
+
+Para servir o modelo de outro lugar (um espelho próprio, por exemplo), defina `EMBEDDINGS_MODEL_HOST` com a URL base no formato do Hugging Face. O runtime de WebAssembly (`onnxruntime-web`) é copiado para `public/ort/` no `pnpm dev`/`pnpm build`; não depende de CDN.
+
+**Provedor opcional: OpenAI.** Com `EMBEDDINGS_PROVIDER=openai` e `OPENAI_API_KEY`, os vetores são calculados no servidor (`text-embedding-3-small`, 384 dimensões), pela tarefa diária e por `POST /api/jobs/embeddings`. Não baixa nada no navegador, e a busca por sentido funciona em qualquer aparelho. Custa centavos para milhares de itens. Trocar de provedor põe tudo na fila de novo, porque vetores de modelos diferentes não se comparam.
+
+**Ideias relacionadas** mostra só itens acima de uma similaridade mínima (0,8 no modelo local, 0,3 na OpenAI), para não sugerir coisas sem relação. Ajuste com `EMBEDDINGS_RELATED_MIN` se achar que vem pouco ou demais. Destaques da mesma página e a própria página ficam de fora: a ideia é achar conexões entre fontes diferentes.
+
+<p><img src="docs/screenshots/08a-related-ideas.png" alt="Ideias relacionadas no detalhe de um item" width="74%"></p>
+
 ## Modelo de dados
 
 O schema completo está em `supabase/migrations/20261205000000_init.sql`:
 
-- `items`: tudo o que é salvo. Tem coluna `search_tsv` (busca de texto sem acentos, pesos por campo; inclui os nomes das tags, copiados em `tag_names` por gatilhos) e `embedding vector(1536)` (etapa f).
+- `items`: tudo o que é salvo. Tem coluna `search_tsv` (busca de texto sem acentos, pesos por campo; inclui os nomes das tags, copiados em `tag_names` por gatilhos) e `embedding vector(384)` com `embedding_status`/`embedding_model` (fila da indexação; editar o texto de um item o põe na fila de novo).
 - `collections` + `item_collections`: quadros que você monta.
 - `tags` + `item_tags`: rótulos rápidos, sem diferenciar maiúsculas.
 - `api_tokens`: tokens da extensão (só o hash SHA-256 é guardado).
@@ -416,7 +444,9 @@ pnpm --filter @symb/extension e2e
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY`, de Project Settings → API;
    - `DATABASE_URL`: a string do **Transaction pooler** (porta 6543), em Connect → Connection string;
    - `OWNER_EMAIL`: o seu e-mail;
-   - `SITE_URL`: a URL final do app, por exemplo `https://symb.vercel.app`.
+   - `SITE_URL`: a URL final do app, por exemplo `https://symb.vercel.app`;
+   - `CRON_SECRET`: um texto aleatório longo (por exemplo, `openssl rand -hex 32`). A Vercel o usa para chamar a tarefa diária definida em `apps/web/vercel.json` (`/api/cron`, às 6h17 UTC), que tenta de novo as imagens que falharam e, com o provedor OpenAI, indexa os itens pendentes;
+   - opcional: `EMBEDDINGS_PROVIDER=openai` e `OPENAI_API_KEY` (veja [Ideias relacionadas](#ideias-relacionadas-e-busca-por-sentido)).
 3. **Supabase → Authentication → URL Configuration**:
    - em **Site URL**, coloque a URL do app;
    - em **Redirect URLs**, acrescente `https://SEU-APP/auth/callback`.

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CollectionPicker } from "@/components/item/collection-picker";
 import { DeleteItemButton } from "@/components/item/delete-item-button";
+import { RelatedIdeas } from "@/components/item/related-ideas";
 import { NoteEditor } from "@/components/item/note-editor";
 import { TagEditor } from "@/components/item/tag-editor";
 import { TitleEditor } from "@/components/item/title-editor";
@@ -14,6 +15,7 @@ import { isUuid } from "@/lib/http";
 import { sanitizeArticle } from "@/lib/sanitize";
 import { requireUser } from "@/lib/session";
 import { listCollections } from "@/server/collections";
+import { relatedItems } from "@/server/embeddings";
 import { getItem } from "@/server/items";
 import { listTags } from "@/server/tags";
 
@@ -39,7 +41,11 @@ export default async function ItemPage({ params }: Props) {
   const user = await requireUser();
   const item = await load((await params).id, user.id);
   const sql = getSql();
-  const [collections, tags] = await Promise.all([listCollections(sql, user.id), listTags(sql, user.id)]);
+  const [collections, tags, related] = await Promise.all([
+    listCollections(sql, user.id),
+    listTags(sql, user.id),
+    relatedItems(sql, user.id, item.id, 6),
+  ]);
   const image = itemImage(item);
   const source = sourceLabel(item);
 
@@ -111,6 +117,7 @@ export default async function ItemPage({ params }: Props) {
       <aside className="space-y-7 lg:sticky lg:top-24 lg:self-start">
         <TagEditor key={item.id} id={item.id} tags={item.tags} allTags={tags.map((t) => t.name)} />
         <CollectionPicker key={item.id} id={item.id} selected={item.collections} collections={collections} />
+        <RelatedIdeas itemId={item.id} status={related.status} items={related.items} />
         <div className="space-y-1 border-t border-line pt-5 text-[13px] text-muted">
           <p>Salvo em {formatDate(item.createdAt)}</p>
           {item.updatedAt !== item.createdAt && <p>Editado em {formatDate(item.updatedAt)}</p>}

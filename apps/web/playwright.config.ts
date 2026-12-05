@@ -31,6 +31,13 @@ export default defineConfig({
     url: `http://localhost:${E2E_PORT}/login`,
     reuseExistingServer: false,
     timeout: 60_000,
-    env: { OWNER_EMAIL: process.env.E2E_EMAIL, SITE_URL: `http://localhost:${E2E_PORT}` },
+    env: {
+      OWNER_EMAIL: process.env.E2E_EMAIL,
+      SITE_URL: `http://localhost:${E2E_PORT}`,
+      // O modelo de ideias nunca é baixado nos testes: aponta para o servidor local de imagens,
+      // que não tem modelo nenhum. Os vetores do teste são sintéticos, enviados pela API.
+      EMBEDDINGS_PROVIDER: "local",
+      EMBEDDINGS_MODEL_HOST: "http://localhost:3199/models/",
+    },
   },
 });

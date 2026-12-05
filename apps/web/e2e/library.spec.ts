@@ -230,6 +230,78 @@ test("coleções, tags e shuffle", async () => {
   await shot("04-shuffle");
 });
 
+test("busca: enquanto digita, sem acento, com trecho, filtros e parecidos", async () => {
+  await apiPost("/api/items", {
+    type: "link",
+    url: "https://exemplo.com/jardins-lentos",
+    title: "Jardins lentos",
+    siteName: "Exemplo",
+    contentText:
+      "Um texto longo sobre jardins. ".repeat(10) +
+      "No fim, o jardim lento é uma forma de resistência ao ruído da cidade. " +
+      "Mais algumas frases para continuar. ".repeat(10),
+  });
+
+  await page.goto("/");
+  const box = page.getByRole("searchbox", { name: "Buscar na biblioteca" });
+  // O atalho só funciona depois que a página fica interativa.
+  await expect(async () => {
+    await page.keyboard.press("/");
+    await expect(box).toBeFocused({ timeout: 500 });
+  }).toPass();
+  await box.pressSequentially("ATENCAO", { delay: 30 });
+  await expect(page).toHaveURL(/\/search\?q=ATENCAO$/);
+  await expect(page.getByTestId("search-count")).toHaveText(/\d+ resultados? para “ATENCAO”/);
+  await expect(page.locator("mark", { hasText: /^atenção$/i }).first()).toBeVisible();
+  // O título do artigo vem antes de notas e destaques.
+  await expect(page.locator("[data-item-type]").first()).toContainText("A economia da atenção");
+  if (SHOTS) {
+    await page.waitForTimeout(300);
+    await shot("07a-search-results");
+    await page.setViewportSize({ width: 390, height: 760 });
+    await page.waitForTimeout(300); // o campo já está aberto (veio do atalho)
+    await shot("07b-search-mobile");
+    await page.keyboard.press("Escape"); // limpa o campo
+    await page.keyboard.press("Escape"); // fecha
+    await page.setViewportSize({ width: 1360, height: 900 });
+    await page.goto("/search?q=ATENCAO");
+  }
+
+  // Filtro de tipo mantém a busca.
+  await page.getByRole("link", { name: "Destaques" }).click();
+  await expect(page).toHaveURL(/q=ATENCAO&type=highlight|type=highlight.*q=ATENCAO/);
+  await expect(page.locator("[data-item-type]")).toHaveCount(1);
+  await expect(box).toHaveValue("ATENCAO");
+
+  // Trecho do texto completo, com o termo marcado.
+  await box.fill("resistencia");
+  await expect(page).toHaveURL(/q=resistencia/);
+  await page.getByRole("link", { name: "Buscar em tudo" }).click();
+  await expect(page).toHaveURL(/\/search\?q=resistencia$/);
+  await expect(page.getByRole("link", { name: "Tudo", exact: true })).toHaveClass(/bg-ink/);
+  const snippet = page.getByTestId("search-snippet");
+  await expect(snippet).toContainText("o jardim lento é uma forma de resistência ao ruído");
+  await expect(snippet.locator("mark")).toHaveText("resistência");
+  if (SHOTS) await page.waitForTimeout(300); // transição de cor dos filtros
+  await shot("07-search");
+
+  // Número exato e frase.
+  await box.fill('"volume 3:"');
+  await expect(page.getByTestId("search-count")).toHaveText("1 resultado para “\"volume 3:\"”");
+
+  // Erro de digitação: mostra parecidos.
+  await box.fill("generozidade");
+  await expect(page.getByTestId("search-count")).toHaveText("Nada exato para “generozidade”. Parecidos:");
+  await expect(page.locator("[data-item-type=highlight]").first()).toContainText("generosidade");
+
+  // Esc limpa; a página vazia ensina a sintaxe.
+  await box.press("Escape");
+  await expect(page).toHaveURL(/\/search$/);
+  await expect(page.getByText("Busque em tudo o que você salvou.")).toBeVisible();
+  await page.getByRole("link", { name: '"jardim lento"' }).click();
+  await expect(page.locator("[data-item-type]")).toHaveCount(1);
+});
+
 test("exporta JSON e Markdown", async () => {
   await page.goto("/settings");
   const [json] = await Promise.all([page.waitForEvent("download"), page.getByText("Baixar JSON").click()]);

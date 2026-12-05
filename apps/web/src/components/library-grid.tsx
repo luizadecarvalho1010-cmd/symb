@@ -9,7 +9,16 @@ import { Masonry } from "./masonry";
  * Grid com scroll infinito. A primeira página vem renderizada do servidor;
  * as seguintes são buscadas quando o fim da lista aparece na tela.
  */
-export function LibraryGrid({ initial, query }: { initial: Page<ItemSummary>; query: string }) {
+export function LibraryGrid({
+  initial,
+  query,
+  endpoint = "/api/items",
+}: {
+  initial: Page<ItemSummary>;
+  query: string;
+  /** /api/items (mais novos primeiro) ou /api/search (por relevância) */
+  endpoint?: string;
+}) {
   const [items, setItems] = useState(initial.items);
   const [cursor, setCursor] = useState(initial.nextCursor);
   const [loading, setLoading] = useState(false);
@@ -29,7 +38,7 @@ export function LibraryGrid({ initial, query }: { initial: Page<ItemSummary>; qu
     setError(null);
     try {
       const sep = query ? "&" : "";
-      const page = await api<Page<ItemSummary>>(`/api/items?${query}${sep}cursor=${encodeURIComponent(cursor)}`);
+      const page = await api<Page<ItemSummary>>(`${endpoint}?${query}${sep}cursor=${encodeURIComponent(cursor)}`);
       setItems((prev) => {
         const seen = new Set(prev.map((i) => i.id));
         return [...prev, ...page.items.filter((i) => !seen.has(i.id))];
@@ -40,7 +49,7 @@ export function LibraryGrid({ initial, query }: { initial: Page<ItemSummary>; qu
     } finally {
       setLoading(false);
     }
-  }, [cursor, loading, query]);
+  }, [cursor, loading, query, endpoint]);
 
   useEffect(() => {
     const el = sentinel.current;

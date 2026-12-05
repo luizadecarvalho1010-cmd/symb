@@ -1,18 +1,23 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { Logo } from "./logo";
 import { NavLinks } from "./nav-links";
 import { NewNoteDialog } from "./new-note-dialog";
+import { SearchBox } from "./search-box";
 
 export function AppHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-line/70 bg-paper/85 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-4 px-4 sm:px-6">
+      <div className="relative mx-auto flex h-14 max-w-[1400px] items-center gap-3 px-4 sm:gap-4 sm:px-6">
         <Link href="/" aria-label="symb, início" className="shrink-0">
           <Logo />
         </Link>
         <div className="min-w-0 flex-1">
           <NavLinks />
         </div>
+        <Suspense fallback={null}>
+          <SearchBox />
+        </Suspense>
         <NewNoteDialog />
         <Link
           href="/settings"

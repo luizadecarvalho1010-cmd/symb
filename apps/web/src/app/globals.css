@@ -78,6 +78,10 @@ body {
   outline-offset: 2px;
   border-radius: 4px;
 }
+/* Campos dentro de uma "pílula" que já mostra o foco na borda. */
+.focus-in-parent:focus-visible {
+  outline: none;
+}
 
 /* Texto de leitura (artigos salvos). */
 .prose-reading {

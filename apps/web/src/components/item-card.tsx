@@ -1,6 +1,7 @@
 import Link from "next/link";
-import type { ItemSummary } from "@symb/shared";
+import type { ItemSummary, SearchHit } from "@symb/shared";
 import { formatDate, itemImage, itemTitle, sourceLabel } from "@/lib/format";
+import { Marked } from "./marked";
 
 /** Card do grid. Cada tipo tem um tratamento próprio, todos no mesmo tom calmo. */
 export function ItemCard({ item }: { item: ItemSummary }) {
@@ -22,13 +23,27 @@ export function ItemCard({ item }: { item: ItemSummary }) {
 
 function LinkBody({ item }: { item: ItemSummary }) {
   const image = itemImage(item);
+  // Numa busca, o trecho do artigo onde o termo aparece substitui o resumo.
+  const snippet = (item as Partial<SearchHit>).snippet;
   return (
     <>
       {image && <CardImage src={image} alt="" className="aspect-[16/9] w-full object-cover" />}
       <div className="space-y-2 p-4">
         <Meta item={item} />
-        <h3 className="font-serif text-[1.12rem] leading-snug text-ink">{itemTitle(item)}</h3>
-        {item.excerpt && <p className="line-clamp-3 text-[13.5px] leading-relaxed text-muted">{item.excerpt}</p>}
+        <h3 className="font-serif text-[1.12rem] leading-snug text-ink">
+          <Marked text={itemTitle(item)} />
+        </h3>
+        {snippet ? (
+          <p className="line-clamp-4 text-[13.5px] leading-relaxed text-muted" data-testid="search-snippet">
+            <Marked text={snippet} />
+          </p>
+        ) : (
+          item.excerpt && (
+            <p className="line-clamp-3 text-[13.5px] leading-relaxed text-muted">
+              <Marked text={item.excerpt} />
+            </p>
+          )
+        )}
         <NoteSnippet note={item.note} />
         <Footer item={item} />
       </div>
@@ -40,10 +55,14 @@ function HighlightBody({ item }: { item: ItemSummary }) {
   return (
     <div className="space-y-3 p-5">
       <blockquote className="border-l-2 border-accent pl-4 font-serif text-[1.15rem] leading-relaxed text-ink line-clamp-[12]">
-        {item.highlightText}
+        <Marked text={item.highlightText} />
       </blockquote>
       <p className="truncate text-[12.5px] text-muted">
-        {item.title && <span className="text-ink-soft">{item.title}</span>}
+        {item.title && (
+          <span className="text-ink-soft">
+            <Marked text={item.title} />
+          </span>
+        )}
         {item.title && sourceLabel(item) && " · "}
         {sourceLabel(item)}
       </p>
@@ -60,7 +79,11 @@ function ImageBody({ item }: { item: ItemSummary }) {
       {image && <CardImage src={image} alt={item.imageAlt ?? ""} className="w-full bg-sunken object-cover" />}
       {(item.note || item.title || item.tags.length > 0) && (
         <div className="space-y-2 p-4">
-          {item.title && <p className="truncate text-[13px] text-ink-soft">{item.title}</p>}
+          {item.title && (
+            <p className="truncate text-[13px] text-ink-soft">
+              <Marked text={item.title} />
+            </p>
+          )}
           <NoteSnippet note={item.note} />
           <Footer item={item} />
         </div>
@@ -72,9 +95,13 @@ function ImageBody({ item }: { item: ItemSummary }) {
 function NoteBody({ item }: { item: ItemSummary }) {
   return (
     <div className="space-y-2 p-5">
-      {item.title && <h3 className="font-serif text-[1.12rem] font-medium leading-snug">{item.title}</h3>}
+      {item.title && (
+        <h3 className="font-serif text-[1.12rem] font-medium leading-snug">
+          <Marked text={item.title} />
+        </h3>
+      )}
       <p className="line-clamp-[10] whitespace-pre-line font-serif text-[1.05rem] leading-relaxed text-ink-soft">
-        {item.note}
+        <Marked text={item.note} />
       </p>
       <Footer item={item} />
     </div>
@@ -90,7 +117,9 @@ function Meta({ item }: { item: ItemSummary }) {
 function NoteSnippet({ note }: { note: string | null }) {
   if (!note) return null;
   return (
-    <p className="line-clamp-3 rounded-md bg-note px-3 py-2 text-[13px] leading-relaxed text-ink-soft">{note}</p>
+    <p className="line-clamp-3 rounded-md bg-note px-3 py-2 text-[13px] leading-relaxed text-ink-soft">
+      <Marked text={note} />
+    </p>
   );
 }
 
@@ -101,7 +130,7 @@ function Footer({ item }: { item: ItemSummary }) {
       <span className="shrink-0">{formatDate(item.createdAt)}</span>
       {tags.map((t) => (
         <span key={t.id} className="truncate rounded-full bg-sunken px-2 py-0.5">
-          {t.name}
+          <Marked text={t.name} />
         </span>
       ))}
       {item.tags.length > 3 && <span>+{item.tags.length - 3}</span>}

@@ -145,6 +145,12 @@ export const itemListQuerySchema = z.object({
 });
 export type ItemListQuery = z.output<typeof itemListQuerySchema>;
 
+export const searchQuerySchema = itemListQuerySchema.extend({
+  q: z.string().trim().min(1, "Digite o que procurar").max(300),
+});
+export type SearchQuery = z.output<typeof searchQuerySchema>;
+
+
 export const collectionCreateSchema = z.object({
   name: z.string().trim().min(1).max(200),
   description: optionalText(5_000),
@@ -215,6 +221,20 @@ export interface Item extends ItemSummary {
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
+}
+
+export interface SearchHit extends ItemSummary {
+  /** trecho do texto completo onde o termo aparece (só quando ele está no conteúdo) */
+  snippet: string | null;
+}
+
+export interface SearchPage extends Page<SearchHit> {
+  /** total de resultados (só na primeira página) */
+  total: number | null;
+  /** nada casou exatamente: são resultados parecidos (erros de digitação) */
+  approximate: boolean;
+  /** palavras a marcar nos resultados, sem acento */
+  terms: string[];
 }
 
 export interface CreateItemResult {

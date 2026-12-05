@@ -2,7 +2,7 @@
 
 Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (links, trechos, imagens, notas), reencontre depois e descubra conexões entre elas. Uso pessoal, um único usuário, **sem limite de itens**.
 
-> Status: **etapas (a) a (d) concluídas**: banco de dados, API, app web e extensão do Chrome salvando páginas, destaques e imagens (com cópia no Storage). A busca chega na etapa (e).
+> Status: **etapas (a) a (e) concluídas**: banco de dados, API, app web, extensão do Chrome salvando páginas, destaques e imagens (com cópia no Storage) e busca de texto. Itens relacionados e busca semântica chegam na etapa (f).
 
 <p>
   <img src="docs/screenshots/02a-library-mixed.png" alt="Biblioteca" width="49%">
@@ -15,7 +15,7 @@ Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (link
 | (b) | App web básico (login, grid, detalhe, coleções/tags, exportar) | ✅ |
 | (c) | Extensão do Chrome salvando links | ✅ |
 | (d) | Highlights e imagens | ✅ |
-| (e) | Busca de texto | ⏳ |
+| (e) | Busca de texto | ✅ |
 | (f) | Embeddings, relacionados, busca semântica e shuffle | ⏳ |
 
 ## Estrutura
@@ -122,6 +122,7 @@ Qualquer outro e-mail recebe a mesma mensagem de "confira seu e-mail", mas nenhu
 | **Item** (`/items/:id`) | Ler o artigo salvo (HTML limpo), editar título e nota (salvam sozinhos), tags, coleções, ver destaques da página, apagar. Um destaque mostra o parágrafo de onde veio, com o trecho marcado, e o link para a página de origem |
 | **Coleções** | Criar, abrir, renomear, descrever, apagar (os itens continuam) |
 | **Tags** | Renomear, juntar várias em uma, apagar |
+| **Busca** (`/search`, tecla **/** ou **⌘/Ctrl+K**) | Resultados enquanto você digita, por relevância, com os termos marcados e o trecho do artigo onde aparecem. Combina com os filtros de tipo e tag. Veja [Busca](#busca) |
 | **Shuffle** | Seis itens ao acaso; **espaço** embaralha de novo |
 | **Configurações** | Criar e revogar tokens da extensão, exportar tudo (JSON ou Markdown), sair |
 
@@ -222,6 +223,7 @@ Todas as rotas aceitam `Authorization: Bearer symb_...` (token pessoal) **ou** a
 | GET | `/api/items?limit=&cursor=&type=&collection=&tag=` | Lista, do mais novo ao mais antigo. Paginação por `nextCursor` |
 | POST | `/api/items` | Cria um item (veja os tipos abaixo). `201` = novo, `200` + `deduped: true` = URL já existia |
 | GET | `/api/items/lookup?url=` | "Esta página já está salva?" + quantos destaques ela tem |
+| GET | `/api/search?q=&type=&collection=&tag=&limit=&cursor=` | Busca de texto, por relevância. Cada item traz `snippet` (trecho do artigo); a primeira página traz `total`; `approximate: true` quando não houve resultado exato e vieram parecidos |
 | GET | `/api/shuffle?n=12&type=&collection=&tag=` | Itens aleatórios |
 | GET | `/api/export?format=json\|markdown` | Exporta tudo, em streaming (ver abaixo) |
 | GET | `/api/media/<user_id>/<arquivo>` | Serve uma imagem guardada no Storage (só para você) |
@@ -275,11 +277,33 @@ A exportação também aceita token. Dá para agendar um backup automático, por
 curl -H "Authorization: Bearer symb_..." "https://seu-app.vercel.app/api/export?format=json" -o "symb-$(date +%F).json"
 ```
 
+## Busca
+
+A busca procura em títulos, tags, destaques, notas, descrições, texto alternativo das imagens, site, autor e no texto completo dos artigos salvos.
+
+| Você digita | Encontra |
+|---|---|
+| `atenção foco` | itens com as duas palavras, em qualquer ordem |
+| `aten` | palavras que começam assim (a partir de 3 letras): atenção, atento… |
+| `"jardim lento"` | a frase exata |
+| `jardim -japonês` | sem a palavra excluída |
+| `foco ou atenção` (ou `OR`) | qualquer uma das duas |
+
+- **Acentos e maiúsculas não importam:** `atencao` acha "Atenção".
+- **Relevância:** título, tags, destaques e notas pesam mais que a descrição, que pesa mais que o texto do artigo. O termo no título do próprio item dá um bônus. Quando uma busca tem mais de 2.000 resultados, o cálculo completo ficaria lento; aí vêm primeiro os que têm o termo no título, tags, destaques, notas ou descrição, e depois os que só o têm no texto, os mais novos antes.
+- **Erros de digitação:** sem nenhum resultado exato, aparecem itens parecidos pelo título, destaque, nota ou tags (`jardims` acha "Jardins").
+- Por baixo: `tsvector` do Postgres (configuração `simple` + `unaccent`, para funcionar bem com qualquer idioma) com índice GIN, e `pg_trgm` para os parecidos. Com 20 mil artigos, as buscas levam de alguns ms a ~0,2 s.
+
+<p>
+  <img src="docs/screenshots/07a-search-results.png" alt="Resultados de busca" width="74%">
+  <img src="docs/screenshots/07b-search-mobile.png" alt="Busca no celular" width="24%">
+</p>
+
 ## Modelo de dados
 
 O schema completo está em `supabase/migrations/20261205000000_init.sql`:
 
-- `items`: tudo o que é salvo. Tem coluna `search_tsv` (busca de texto sem acentos, pesos por campo) e `embedding vector(1536)` (etapa f).
+- `items`: tudo o que é salvo. Tem coluna `search_tsv` (busca de texto sem acentos, pesos por campo; inclui os nomes das tags, copiados em `tag_names` por gatilhos) e `embedding vector(1536)` (etapa f).
 - `collections` + `item_collections`: quadros que você monta.
 - `tags` + `item_tags`: rótulos rápidos, sem diferenciar maiúsculas.
 - `api_tokens`: tokens da extensão (só o hash SHA-256 é guardado).

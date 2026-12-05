@@ -32,6 +32,16 @@ describe("itemCreateSchema", () => {
 });
 
 describe("itemUpdateSchema", () => {
+  it("campos ausentes ficam ausentes (não viram null)", () => {
+    const r = itemUpdateSchema.parse({ tags: ["a"] });
+    expect(r).toEqual({ tags: ["a"] });
+    expect("note" in r && r.note !== undefined).toBe(false);
+  });
+
+  it("string vazia vira null (apagar o campo)", () => {
+    expect(itemUpdateSchema.parse({ note: "  " }).note).toBeNull();
+  });
+
   it("rejeita campos não editáveis", () => {
     expect(itemUpdateSchema.safeParse({ type: "note" }).success).toBe(false);
   });

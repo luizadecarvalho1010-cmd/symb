@@ -29,7 +29,8 @@ const optionalText = (max: number) =>
     .max(max)
     .optional()
     .nullable()
-    .transform((v) => (v == null || v.trim() === "" ? null : v));
+    // Ausente continua ausente (num PATCH, "não mexer"); vazio vira null ("apagar").
+    .transform((v) => (v === undefined ? undefined : v === null || v.trim() === "" ? null : v));
 
 const tagNames = z
   .array(z.string().trim().min(1).max(100))
@@ -240,3 +241,14 @@ export interface ApiToken {
 export interface ApiError {
   error: { code: string; message: string; details?: unknown };
 }
+
+export const shuffleQuerySchema = z.object({
+  n: z.coerce.number().int().min(1).max(50).default(12),
+  type: itemTypeSchema.optional(),
+  collection: z.uuid().optional(),
+  tag: z.uuid().optional(),
+});
+
+export const exportQuerySchema = z.object({
+  format: z.enum(["json", "markdown"]).default("json"),
+});

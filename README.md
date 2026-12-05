@@ -2,12 +2,17 @@
 
 Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (links, trechos, imagens, notas), reencontre depois e descubra conexões entre elas. Uso pessoal, um único usuário, **sem limite de itens**.
 
-> Status: **etapa (a) concluída**: banco de dados + API. A interface web chega na etapa (b).
+> Status: **etapas (a) e (b) concluídas**: banco de dados, API e app web. A extensão do navegador chega na etapa (c).
+
+<p>
+  <img src="docs/screenshots/02a-library-mixed.png" alt="Biblioteca" width="49%">
+  <img src="docs/screenshots/03-detail.png" alt="Detalhe de um item" width="49%">
+</p>
 
 | Etapa | O quê | Status |
 |---|---|---|
 | (a) | Backend + modelo de dados | ✅ |
-| (b) | App web básico (login, grid, detalhe, coleções/tags, exportar) | ⏳ |
+| (b) | App web básico (login, grid, detalhe, coleções/tags, exportar) | ✅ |
 | (c) | Extensão do Chrome salvando links | ⏳ |
 | (d) | Highlights e imagens | ⏳ |
 | (e) | Busca de texto | ⏳ |
@@ -19,11 +24,16 @@ Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (link
 symb/
 ├── apps/
 │   └── web/                 Next.js (App Router): API + interface
+│       ├── src/app/(app)/   Páginas com login (biblioteca, item, coleções, tags, shuffle, configurações)
+│       ├── src/app/login/   Login por link mágico
 │       ├── src/app/api/     Route Handlers (a API)
-│       ├── src/server/      Acesso ao banco (itens, coleções, tags, tokens)
-│       ├── src/lib/         Conexão, autenticação, helpers HTTP
+│       ├── src/components/  Componentes de interface
+│       ├── src/server/      Acesso ao banco (itens, coleções, tags, tokens, exportação)
+│       ├── src/lib/         Conexão, autenticação, helpers
+│       ├── src/proxy.ts     Renova a sessão e protege as páginas
 │       ├── scripts/         Scripts de linha de comando (criar token)
-│       └── test/            Testes de integração da API
+│       ├── test/            Testes de integração da API
+│       └── e2e/             Testes de ponta a ponta (Playwright)
 ├── packages/
 │   └── shared/              Tipos e validação (zod) usados pelo app e pela extensão
 ├── supabase/
@@ -51,6 +61,12 @@ Suba o Supabase local (na primeira vez ele baixa as imagens Docker, o que leva a
 npx supabase start
 ```
 
+Se a sua máquina for modesta, dá para pular os serviços que o symb não usa:
+
+```bash
+npx supabase start -x realtime,edge-runtime,logflare,vector,supavisor,imgproxy
+```
+
 As migrations de `supabase/migrations` são aplicadas automaticamente. No fim, o comando mostra URLs e chaves. Para vê-las de novo:
 
 ```bash
@@ -67,11 +83,12 @@ Preencha `apps/web/.env.local` com os valores do `supabase status`:
 
 | Variável | De onde vem | Para quê |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | `API URL` (local: `http://127.0.0.1:54321`) | Login (etapa b) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `anon key` / `Publishable key` | Login (etapa b) |
+| `NEXT_PUBLIC_SUPABASE_URL` | `API URL` (local: `http://127.0.0.1:54321`) | Login |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `anon key` / `Publishable key` | Login |
 | `SUPABASE_SERVICE_ROLE_KEY` | `service_role key` / `Secret key` | Scripts administrativos; **nunca exponha no navegador** |
 | `DATABASE_URL` | `DB URL` (local: `postgresql://postgres:postgres@127.0.0.1:54322/postgres`) | Acesso ao banco pelo servidor |
 | `OWNER_EMAIL` | Seu e-mail | Único e-mail que pode entrar no app |
+| `SITE_URL` | Opcional (ex.: `https://symb.vercel.app`) | Endereço usado no link do e-mail de login. Sem ela, usa o endereço da requisição |
 | `TEST_DATABASE_URL` | Opcional | Banco dos testes (padrão: o Supabase local) |
 
 Rode o app:
@@ -80,11 +97,33 @@ Rode o app:
 pnpm dev
 ```
 
-O app fica em http://localhost:3000. Nesta etapa a página inicial é só um aviso; o que funciona é a API.
+Abra **http://localhost:3000** (use `localhost`, não `127.0.0.1`: é o endereço liberado para o retorno do login).
+
+### Entrar
+
+1. Na tela de login, digite o e-mail que está em `OWNER_EMAIL` e clique em **Receber link de acesso**.
+2. No Supabase local, nenhum e-mail sai de verdade: eles caem no **Mailpit**, em http://127.0.0.1:54324. Abra a mensagem e clique no link.
+3. Use o mesmo navegador em que pediu o link (o login usa um código guardado nele).
+
+Qualquer outro e-mail recebe a mesma mensagem de "confira seu e-mail", mas nenhum link é enviado.
+
+### O que dá para fazer nesta etapa
+
+| Onde | O quê |
+|---|---|
+| **Biblioteca** (`/`) | Grid de cards com scroll infinito; filtros por tipo; clique numa tag para filtrar por ela |
+| **+ Nota** (ou tecla **N**) | Escrever uma nota com título, link e tags opcionais |
+| **Item** (`/items/:id`) | Ler o artigo salvo (HTML limpo), editar título e nota (salvam sozinhos), tags, coleções, ver destaques da página, apagar |
+| **Coleções** | Criar, abrir, renomear, descrever, apagar (os itens continuam) |
+| **Tags** | Renomear, juntar várias em uma, apagar |
+| **Shuffle** | Seis itens ao acaso; **espaço** embaralha de novo |
+| **Configurações** | Criar e revogar tokens da extensão, exportar tudo (JSON ou Markdown), sair |
+
+O app segue o tema claro/escuro do sistema.
 
 ### Testar a API com `curl`
 
-Crie um token pessoal. Se o seu usuário ainda não existir no Supabase Auth, o script o cria usando a `SUPABASE_SERVICE_ROLE_KEY`:
+Para mexer na API sem a interface, crie um token em **Configurações** ou pela linha de comando. Se o seu usuário ainda não existir no Supabase Auth, o script o cria usando a `SUPABASE_SERVICE_ROLE_KEY`:
 
 ```bash
 pnpm token:create -- "Meu token de teste"
@@ -116,6 +155,8 @@ Para inspecionar o banco, use o **Supabase Studio** local em http://127.0.0.1:54
 
 ## Testes
 
+Há dois tipos: testes de API (rápidos, sem navegador) e testes de ponta a ponta (navegador de verdade).
+
 ```bash
 pnpm test
 ```
@@ -134,9 +175,40 @@ export TEST_DATABASE_URL=$(pnpm -s db:test:setup)
 pnpm test
 ```
 
-## API (etapa a)
+### Testes de ponta a ponta (navegador)
 
-Todas as rotas aceitam `Authorization: Bearer symb_...` (token pessoal) **ou** a sessão de login do app (etapa b). Erros seguem sempre o formato `{"error": {"code", "message", "details?"}}`.
+Eles fazem o fluxo inteiro num Chromium de verdade:
+- login por link mágico, lendo o e-mail no Mailpit;
+- criação de nota pelo atalho;
+- token;
+- scroll infinito;
+- edição no detalhe;
+- coleções, tags e shuffle;
+- exportação e saída.
+
+Usam um usuário próprio (`e2e@symb.test`), cujos dados são apagados no começo, e sobem o app na porta 3100. Assim não mexem na sua biblioteca nem no `pnpm dev`.
+
+Precisam do Supabase local completo (`npx supabase start`) e do `apps/web/.env.local` preenchido. Primeiro gere o build:
+
+```bash
+pnpm --filter @symb/web build
+```
+
+Depois rode os testes:
+
+```bash
+pnpm --filter @symb/web e2e
+```
+
+Se o Playwright reclamar que não encontra o navegador, instale-o uma vez:
+
+```bash
+pnpm --filter @symb/web exec playwright install chromium
+```
+
+## API
+
+Todas as rotas aceitam `Authorization: Bearer symb_...` (token pessoal) **ou** a sessão de login do app. Erros seguem sempre o formato `{"error": {"code", "message", "details?"}}`.
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -144,6 +216,8 @@ Todas as rotas aceitam `Authorization: Bearer symb_...` (token pessoal) **ou** a
 | GET | `/api/items?limit=&cursor=&type=&collection=&tag=` | Lista, do mais novo ao mais antigo. Paginação por `nextCursor` |
 | POST | `/api/items` | Cria um item (veja os tipos abaixo). `201` = novo, `200` + `deduped: true` = URL já existia |
 | GET | `/api/items/lookup?url=` | "Esta página já está salva?" + quantos destaques ela tem |
+| GET | `/api/shuffle?n=12&type=&collection=&tag=` | Itens aleatórios |
+| GET | `/api/export?format=json\|markdown` | Exporta tudo, em streaming (ver abaixo) |
 | GET | `/api/items/:id` | Detalhe completo (conteúdo, item pai, destaques filhos) |
 | PATCH | `/api/items/:id` | Edita `title`, `description`, `note`; `tags` e `collectionIds` **substituem** o conjunto |
 | DELETE | `/api/items/:id` | Apaga |
@@ -167,6 +241,19 @@ Corpo de `POST /api/items` por tipo (`tags` = nomes; `collectionIds` = ids; `not
 
 Um highlight cria (ou reaproveita) automaticamente o card `link` da página de origem e fica ligado a ele.
 
+No `PATCH`, um campo ausente não é alterado; um campo com `""` ou `null` é apagado.
+
+### Exportação
+
+- **JSON**: um arquivo com tudo, inclusive o HTML completo dos artigos. É a cópia "reimportável".
+- **Markdown**: um `.zip` com `itens/` (um `.md` por item, com front-matter YAML) e `colecoes/` (um `.md` por coleção, com links `[[...]]` para os itens). Abre direto como cofre do Obsidian.
+
+A exportação também aceita token. Dá para agendar um backup automático, por exemplo com cron. Troque `symb_...` pelo seu token e `seu-app.vercel.app` pelo endereço do seu app:
+
+```bash
+curl -H "Authorization: Bearer symb_..." "https://seu-app.vercel.app/api/export?format=json" -o "symb-$(date +%F).json"
+```
+
 ## Modelo de dados
 
 O schema completo está em `supabase/migrations/20261205000000_init.sql`:
@@ -188,9 +275,9 @@ Não há limite de quantidade de itens. Os tamanhos máximos por campo (ex.: 5 M
 3. Clique em **Carregar sem compactação** e escolha a pasta `apps/extension/.output/chrome-mv3`.
 4. Nas opções da extensão, informe a URL do app e um token pessoal.
 
-## Deploy (resumo; detalhado na etapa b)
+## Deploy (Supabase + Vercel)
 
-1. Crie um projeto em supabase.com e aplique as migrations. Para isso, primeiro ligue a CLI ao projeto:
+1. **Supabase**: crie um projeto em supabase.com e aplique o schema. Primeiro ligue a CLI ao projeto:
 
    ```bash
    npx supabase link
@@ -202,5 +289,14 @@ Não há limite de quantidade de itens. Os tamanhos máximos por campo (ex.: 5 M
    npx supabase db push
    ```
 
-2. Na Vercel, importe o repositório com **Root Directory = `apps/web`** e configure as variáveis acima. Em `DATABASE_URL`, use a string do **Transaction pooler** (porta 6543).
-3. No Supabase (Authentication → Settings), desative novos cadastros depois de criar seu usuário.
+2. **Vercel**: importe o repositório, com **Root Directory = `apps/web`**. Configure:
+   - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY`, de Project Settings → API;
+   - `DATABASE_URL`: a string do **Transaction pooler** (porta 6543), em Connect → Connection string;
+   - `OWNER_EMAIL`: o seu e-mail;
+   - `SITE_URL`: a URL final do app, por exemplo `https://symb.vercel.app`.
+3. **Supabase → Authentication → URL Configuration**:
+   - em **Site URL**, coloque a URL do app;
+   - em **Redirect URLs**, acrescente `https://SEU-APP/auth/callback`.
+4. Entre uma vez no app (isso cria o seu usuário).
+5. Em **Authentication → Sign In / Providers**, desligue **Allow new users to sign up**. O app já recusa qualquer outro e-mail; isto fecha também a porta da API do Supabase.
+6. **Opcional:** o e-mail padrão do Supabase tem limite baixo de envios por hora. Para não esbarrar nele, configure um SMTP próprio (Resend, Postmark etc.) em Authentication → Emails → SMTP Settings.

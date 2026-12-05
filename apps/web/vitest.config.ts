@@ -7,6 +7,7 @@ export default defineConfig({
   },
   test: {
     setupFiles: ["./test/setup.ts"],
+    include: ["test/**/*.test.ts", "src/**/*.test.ts"],
     // Os testes de integração compartilham o mesmo banco; rodar arquivos em série é mais previsível.
     fileParallelism: false,
     testTimeout: 20_000,

@@ -17,7 +17,7 @@ type Tx = Sql; // postgres.TransactionSql tem a mesma interface de consulta
 const EXCERPT_CHARS = 280;
 
 /** Colunas do resumo (cards do grid). `i` é o alias da tabela items. */
-function summaryColumns(sql: Sql) {
+export function summaryColumns(sql: Sql) {
   return sql`
     i.id, i.type, i.url, i.title, i.description, i.site_name, i.author, i.published_at,
     i.cover_image_url, i.cover_image_path, i.image_url, i.image_path, i.image_alt,
@@ -42,7 +42,7 @@ type Row = Record<string, unknown>;
 const iso = (v: unknown): string | null => (v == null ? null : new Date(v as string | Date).toISOString());
 const str = (v: unknown): string | null => (v == null ? null : String(v));
 
-function toSummary(r: Row): ItemSummary {
+export function toSummary(r: Row): ItemSummary {
   return {
     id: String(r.id),
     type: r.type as ItemSummary["type"],
@@ -130,6 +130,30 @@ export async function listItems(sql: Sql, userId: string, q: ItemListQuery): Pro
   };
 }
 
+/** Itens aleatórios para o modo shuffle. `order by random()` é rápido o bastante até centenas de milhares de itens. */
+export async function randomItems(
+  sql: Sql,
+  userId: string,
+  q: { n: number; type?: string; collection?: string; tag?: string },
+): Promise<ItemSummary[]> {
+  const rows = await sql<Row[]>`
+    select ${summaryColumns(sql)}
+    from public.items i
+    where i.user_id = ${userId}
+      ${q.type ? sql`and i.type = ${q.type}` : sql``}
+      ${q.collection
+        ? sql`and exists (select 1 from public.item_collections ic
+                          where ic.item_id = i.id and ic.collection_id = ${q.collection})`
+        : sql``}
+      ${q.tag
+        ? sql`and exists (select 1 from public.item_tags it where it.item_id = i.id and it.tag_id = ${q.tag})`
+        : sql``}
+    order by random()
+    limit ${q.n}
+  `;
+  return rows.map(toSummary);
+}
+
 /** A extensão pergunta "esta página já está salva?". */
 export async function lookupByUrl(
   sql: Sql,
@@ -176,8 +200,8 @@ export async function createItem(sql: Sql, userId: string, input: ItemCreate): P
         const [row] = await tx<{ id: string }[]>`
           insert into public.items (user_id, type, url, url_normalized, title, site_name, author,
                                     highlight_text, highlight_context, note, parent_id, metadata)
-          values (${userId}, 'highlight', ${input.url}, ${normalizeUrl(input.url)}, ${input.pageTitle},
-                  ${input.siteName}, ${input.author}, ${input.text}, ${input.context}, ${input.note},
+          values (${userId}, 'highlight', ${input.url ?? null}, ${normalizeUrl(input.url)}, ${input.pageTitle ?? null},
+                  ${input.siteName ?? null}, ${input.author ?? null}, ${input.text ?? null}, ${input.context ?? null}, ${input.note ?? null},
                   ${parent.id}, ${tx.json((input.metadata ?? {}) as never)})
           returning id
         `;
@@ -195,8 +219,8 @@ export async function createItem(sql: Sql, userId: string, input: ItemCreate): P
         const [row] = await tx<{ id: string }[]>`
           insert into public.items (user_id, type, url, url_normalized, title, site_name,
                                     image_url, image_alt, note, parent_id, metadata)
-          values (${userId}, 'image', ${input.pageUrl ?? null}, ${normalizedPage}, ${input.pageTitle},
-                  ${input.siteName}, ${input.imageUrl}, ${input.alt}, ${input.note}, ${parent?.id ?? null},
+          values (${userId}, 'image', ${input.pageUrl ?? null}, ${normalizedPage}, ${input.pageTitle ?? null},
+                  ${input.siteName ?? null}, ${input.imageUrl ?? null}, ${input.alt ?? null}, ${input.note ?? null}, ${parent?.id ?? null},
                   ${tx.json((input.metadata ?? {}) as never)})
           returning id
         `;
@@ -207,8 +231,8 @@ export async function createItem(sql: Sql, userId: string, input: ItemCreate): P
       case "note": {
         const [row] = await tx<{ id: string }[]>`
           insert into public.items (user_id, type, title, url, url_normalized, note, metadata)
-          values (${userId}, 'note', ${input.title}, ${input.url ?? null},
-                  ${input.url ? normalizeUrl(input.url) : null}, ${input.note},
+          values (${userId}, 'note', ${input.title ?? null}, ${input.url ?? null},
+                  ${input.url ? normalizeUrl(input.url) : null}, ${input.note ?? null},
                   ${tx.json((input.metadata ?? {}) as never)})
           returning id
         `;

@@ -8,6 +8,7 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "db:test:setup": "bash scripts/test-db.sh",
-    "token:create": "pnpm --filter @symb/web token:create"
+    "token:create": "pnpm --filter @symb/web token:create",
+    "e2e": "pnpm --filter @symb/web e2e"
   }
 }

@@ -163,6 +163,22 @@ describe("itens", () => {
     expect(item.embeddingStatus).toBe("pending");
   });
 
+  it("PATCH parcial não apaga os outros campos", async () => {
+    const { data } = await post<CreateItemResult>({ type: "link", url: "https://parcial.com/a", title: "Título", note: "Nota" });
+    const patchOnly = async (body: unknown) =>
+      (await (await itemRoute.PATCH(req("PATCH", "/", { token: me.token, body }), ctx({ id: data.item.id }))).json()) as Item;
+
+    let item = await patchOnly({ tags: ["x"] });
+    expect(item).toMatchObject({ title: "Título", note: "Nota" });
+    item = await patchOnly({ collectionIds: [] });
+    expect(item).toMatchObject({ title: "Título", note: "Nota" });
+    item = await patchOnly({ note: "Outra" });
+    expect(item).toMatchObject({ title: "Título", note: "Outra" });
+    item = await patchOnly({ note: "" });
+    expect(item.note).toBeNull();
+    expect(item.title).toBe("Título");
+  });
+
   it("apaga item; id inexistente ou malformado dá 404", async () => {
     const { data } = await post<CreateItemResult>({ type: "note", note: "apagar" });
     const del = await itemRoute.DELETE(req("DELETE", "/", { token: me.token }), ctx({ id: data.item.id }));

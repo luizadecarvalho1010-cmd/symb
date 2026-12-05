@@ -12,6 +12,7 @@ import type { Sql } from "@/lib/db";
 import { badRequest, notFound } from "@/lib/errors";
 import { sanitizeArticle } from "@/lib/sanitize";
 import { decodeCursor, encodeCursor } from "./cursor";
+import { decodeDataUrl, MediaError, removeUnreferenced, storeImage } from "./media";
 
 type Tx = Sql; // postgres.TransactionSql tem a mesma interface de consulta
 
@@ -182,6 +183,18 @@ export async function lookupByUrl(
 // ---------------------------------------------------------------------------
 
 export async function createItem(sql: Sql, userId: string, input: ItemCreate): Promise<CreateItemResult> {
+  // Imagem embutida (data:...): grava no Storage antes, fora da transação.
+  let embeddedImagePath: string | null = null;
+  if (input.type === "image" && input.imageData) {
+    try {
+      const { bytes, contentType } = decodeDataUrl(input.imageData);
+      embeddedImagePath = await storeImage(userId, bytes, contentType);
+    } catch (err) {
+      if (err instanceof MediaError) throw badRequest(err.message);
+      throw err;
+    }
+  }
+
   const { id, deduped } = await sql.begin(async (txRaw) => {
     const tx = txRaw as unknown as Tx;
     let result: { id: string; deduped: boolean };
@@ -219,9 +232,10 @@ export async function createItem(sql: Sql, userId: string, input: ItemCreate): P
           : [];
         const [row] = await tx<{ id: string }[]>`
           insert into public.items (user_id, type, url, url_normalized, title, site_name,
-                                    image_url, image_alt, note, parent_id, metadata)
+                                    image_url, image_path, image_alt, note, parent_id, metadata)
           values (${userId}, 'image', ${input.pageUrl ?? null}, ${normalizedPage}, ${input.pageTitle ?? null},
-                  ${input.siteName ?? null}, ${input.imageUrl ?? null}, ${input.alt ?? null}, ${input.note ?? null}, ${parent?.id ?? null},
+                  ${input.siteName ?? null}, ${input.imageUrl ?? null}, ${embeddedImagePath},
+                  ${input.alt ?? null}, ${input.note ?? null}, ${parent?.id ?? null},
                   ${tx.json((input.metadata ?? {}) as never)})
           returning id
         `;
@@ -320,8 +334,14 @@ export async function updateItem(sql: Sql, userId: string, id: string, patch: It
 }
 
 export async function deleteItem(sql: Sql, userId: string, id: string): Promise<void> {
-  const rows = await sql`delete from public.items where id = ${id} and user_id = ${userId} returning id`;
+  const rows = await sql<{ image_path: string | null; cover_image_path: string | null }[]>`
+    delete from public.items where id = ${id} and user_id = ${userId}
+    returning image_path, cover_image_path`;
   if (!rows.length) throw notFound();
+  // Apaga as cópias das imagens se nenhum outro item as usa (falha aqui não desfaz a exclusão).
+  await removeUnreferenced(sql, userId, [rows[0]!.image_path, rows[0]!.cover_image_path]).catch((err) =>
+    console.error("media cleanup:", err),
+  );
 }
 
 // ---------------------------------------------------------------------------

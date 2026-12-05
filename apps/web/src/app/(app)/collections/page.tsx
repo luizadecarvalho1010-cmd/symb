@@ -17,10 +17,14 @@ export default async function CollectionsPage() {
   const previews = await sql<{ collection_id: string; images: string[] }[]>`
     select c.id as collection_id,
       coalesce(array(
-        select coalesce(case when i.type = 'image' then i.image_url end, i.cover_image_url)
+        select coalesce(
+          case when i.type = 'image' then coalesce('/api/media/' || i.image_path, i.image_url) end,
+          '/api/media/' || i.cover_image_path, i.cover_image_url)
         from public.item_collections ic join public.items i on i.id = ic.item_id
         where ic.collection_id = c.id
-          and coalesce(case when i.type = 'image' then i.image_url end, i.cover_image_url) is not null
+          and coalesce(
+          case when i.type = 'image' then coalesce('/api/media/' || i.image_path, i.image_url) end,
+          '/api/media/' || i.cover_image_path, i.cover_image_url) is not null
         order by (i.id = c.cover_item_id) desc, ic.added_at desc
         limit 3
       ), '{}') as images

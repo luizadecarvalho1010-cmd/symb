@@ -42,7 +42,12 @@ async function userIdFromSession(): Promise<string> {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) throw unauthorized();
   // Import dinâmico: next/headers só existe dentro de uma requisição do Next.
   const { createSupabaseServerClient } = await import("./supabase/server");
-  const supabase = await createSupabaseServerClient();
+  let supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+  try {
+    supabase = await createSupabaseServerClient();
+  } catch {
+    throw unauthorized(); // fora de uma requisição com cookies (scripts, testes)
+  }
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) throw unauthorized();
   assertOwner(data.user.email);

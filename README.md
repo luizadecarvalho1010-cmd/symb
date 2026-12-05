@@ -2,7 +2,7 @@
 
 Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (links, trechos, imagens, notas), reencontre depois e descubra conexões entre elas. Uso pessoal, um único usuário, **sem limite de itens**.
 
-> Status: **etapas (a), (b) e (c) concluídas**: banco de dados, API, app web e extensão do Chrome salvando páginas. Destaques e imagens chegam na etapa (d).
+> Status: **etapas (a) a (d) concluídas**: banco de dados, API, app web e extensão do Chrome salvando páginas, destaques e imagens (com cópia no Storage). A busca chega na etapa (e).
 
 <p>
   <img src="docs/screenshots/02a-library-mixed.png" alt="Biblioteca" width="49%">
@@ -14,7 +14,7 @@ Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (link
 | (a) | Backend + modelo de dados | ✅ |
 | (b) | App web básico (login, grid, detalhe, coleções/tags, exportar) | ✅ |
 | (c) | Extensão do Chrome salvando links | ✅ |
-| (d) | Highlights e imagens | ⏳ |
+| (d) | Highlights e imagens | ✅ |
 | (e) | Busca de texto | ⏳ |
 | (f) | Embeddings, relacionados, busca semântica e shuffle | ⏳ |
 
@@ -90,11 +90,12 @@ Preencha `apps/web/.env.local` com os valores do `supabase status`:
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | `API URL` (local: `http://127.0.0.1:54321`) | Login |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `anon key` / `Publishable key` | Login |
-| `SUPABASE_SERVICE_ROLE_KEY` | `service_role key` / `Secret key` | Scripts administrativos; **nunca exponha no navegador** |
+| `SUPABASE_SERVICE_ROLE_KEY` | `service_role key` / `Secret key` | Guardar e ler as cópias das imagens no Storage; scripts administrativos. **Nunca exponha no navegador** |
 | `DATABASE_URL` | `DB URL` (local: `postgresql://postgres:postgres@127.0.0.1:54322/postgres`) | Acesso ao banco pelo servidor |
 | `OWNER_EMAIL` | Seu e-mail | Único e-mail que pode entrar no app |
 | `SITE_URL` | Opcional (ex.: `https://symb.vercel.app`) | Endereço usado no link do e-mail de login. Sem ela, usa o endereço da requisição |
 | `TEST_DATABASE_URL` | Opcional | Banco dos testes (padrão: o Supabase local) |
+| `MEDIA_ALLOW_PRIVATE_HOSTS` | Opcional (`1`) | Em produção, o servidor recusa baixar imagens de endereços internos (localhost, rede privada). `1` desliga essa trava; não use no deploy |
 
 Rode o app:
 
@@ -118,7 +119,7 @@ Qualquer outro e-mail recebe a mesma mensagem de "confira seu e-mail", mas nenhu
 |---|---|
 | **Biblioteca** (`/`) | Grid de cards com scroll infinito; filtros por tipo; clique numa tag para filtrar por ela |
 | **+ Nota** (ou tecla **N**) | Escrever uma nota com título, link e tags opcionais |
-| **Item** (`/items/:id`) | Ler o artigo salvo (HTML limpo), editar título e nota (salvam sozinhos), tags, coleções, ver destaques da página, apagar |
+| **Item** (`/items/:id`) | Ler o artigo salvo (HTML limpo), editar título e nota (salvam sozinhos), tags, coleções, ver destaques da página, apagar. Um destaque mostra o parágrafo de onde veio, com o trecho marcado, e o link para a página de origem |
 | **Coleções** | Criar, abrir, renomear, descrever, apagar (os itens continuam) |
 | **Tags** | Renomear, juntar várias em uma, apagar |
 | **Shuffle** | Seis itens ao acaso; **espaço** embaralha de novo |
@@ -223,6 +224,8 @@ Todas as rotas aceitam `Authorization: Bearer symb_...` (token pessoal) **ou** a
 | GET | `/api/items/lookup?url=` | "Esta página já está salva?" + quantos destaques ela tem |
 | GET | `/api/shuffle?n=12&type=&collection=&tag=` | Itens aleatórios |
 | GET | `/api/export?format=json\|markdown` | Exporta tudo, em streaming (ver abaixo) |
+| GET | `/api/media/<user_id>/<arquivo>` | Serve uma imagem guardada no Storage (só para você) |
+| POST | `/api/jobs/media` | Tenta de novo copiar as imagens que falharam (até 3 tentativas por item) |
 | GET | `/api/items/:id` | Detalhe completo (conteúdo, item pai, destaques filhos) |
 | PATCH | `/api/items/:id` | Edita `title`, `description`, `note`; `tags` e `collectionIds` **substituem** o conjunto |
 | DELETE | `/api/items/:id` | Apaga |
@@ -240,18 +243,31 @@ Corpo de `POST /api/items` por tipo (`tags` = nomes; `collectionIds` = ids; `not
 { "type": "link", "url": "...", "title?": "", "description?": "", "siteName?": "", "author?": "",
   "publishedAt?": "ISO-8601", "coverImageUrl?": "", "contentHtml?": "", "contentText?": "" }
 { "type": "highlight", "url": "página de origem", "text": "trecho", "context?": "", "pageTitle?": "" }
-{ "type": "image", "imageUrl": "...", "alt?": "", "pageUrl?": "", "pageTitle?": "" }
+{ "type": "image", "imageUrl": "https://...", "alt?": "", "pageUrl?": "", "pageTitle?": "" }
+{ "type": "image", "imageData": "data:image/png;base64,...", "alt?": "" }  // imagem que só existe na página
 { "type": "note", "note": "texto", "title?": "", "url?": "" }
 ```
 
-Um highlight cria (ou reaproveita) automaticamente o card `link` da página de origem e fica ligado a ele.
+Um highlight cria (ou reaproveita) automaticamente o card `link` da página de origem e fica ligado a ele. Uma imagem fica ligada à página de origem se ela já estiver salva.
+
+### Imagens
+
+Imagens salvas (e as capas dos links) são **copiadas para o Supabase Storage**, no bucket privado `media`, para não sumirem se o site original cair ou mudar:
+
+- a cópia acontece logo depois de responder, sem atrasar o salvamento;
+- os arquivos são nomeados pelo hash do conteúdo (`<user_id>/<sha256>.<ext>`), então a mesma imagem salva duas vezes ocupa espaço uma vez só;
+- se a cópia falhar (site fora do ar, bloqueio), o motivo fica em `metadata.mediaError`, a imagem original continua sendo mostrada, e `POST /api/jobs/media` tenta de novo;
+- ao apagar um item, a cópia é apagada se nenhum outro item a usa;
+- limite de 20 MB por imagem; formatos JPEG, PNG, GIF, WebP, AVIF e SVG.
+
+O app mostra sempre a cópia quando ela existe. A rota `/api/media/...` só entrega arquivos do próprio usuário. SVGs são servidos de um jeito que impede que rodem scripts.
 
 No `PATCH`, um campo ausente não é alterado; um campo com `""` ou `null` é apagado.
 
 ### Exportação
 
 - **JSON**: um arquivo com tudo, inclusive o HTML completo dos artigos. É a cópia "reimportável".
-- **Markdown**: um `.zip` com `itens/` (um `.md` por item, com front-matter YAML) e `colecoes/` (um `.md` por coleção, com links `[[...]]` para os itens). Abre direto como cofre do Obsidian.
+- **Markdown**: um `.zip` com `itens/` (um `.md` por item, com front-matter YAML), `colecoes/` (um `.md` por coleção, com links `[[...]]` para os itens) e `midia/` (as cópias das imagens, referenciadas pelos itens). Abre direto como cofre do Obsidian.
 
 A exportação também aceita token. Dá para agendar um backup automático, por exemplo com cron. Troque `symb_...` pelo seu token e `seu-app.vercel.app` pelo endereço do seu app:
 
@@ -300,9 +316,17 @@ Funciona também em Edge, Brave, Arc e outros navegadores baseados no Chromium.
 |---|---|
 | Clicar no ícone (ou **Alt+Shift+S**) | Abre o popup com título, site e tempo de leitura. Você adiciona nota, tags (com sugestões das que já existem) e coleções (dá para criar uma nova ali mesmo). **⌘/Ctrl+Enter** salva |
 | Página que já está na biblioteca | O popup avisa "Já salvo em…" e traz nota, tags e coleções atuais. **Atualizar** grava o formulário como está (inclusive removendo tags) |
+| Selecionar um trecho e clicar no ícone | O popup entra no modo **destaque**: mostra o trecho e salva com nota, tags e coleções próprias. "Salvar a página inteira em vez do trecho" volta ao modo página |
+| Selecionar um trecho → clique direito → *Salvar destaque no symb* | Salva o trecho com o parágrafo em volta (contexto), ligado à página de origem, que é salva junto com o texto completo (ou completada, se já existia). Um cartão no canto da página permite acrescentar nota e tags, **Desfazer** ou abrir no symb. Some sozinho em 6 s se você não mexer nele; **Esc** fecha (guardando o que já foi digitado) |
+| Clique direito numa imagem → *Salvar imagem no symb* | Salva a imagem com o texto alternativo ou a legenda, ligada à página. O mesmo cartão aparece. Imagens que só existem na página (`data:`/`blob:`) vão com o conteúdo, até ~4 MB |
 | Clique direito na página → *Salvar esta página no symb* | Salva direto, sem abrir nada; o ícone mostra ✓ |
 | Clique direito num link → *Salvar link no symb* | Salva o endereço do link sem abrir a página |
-| Sem conexão com o app | O salvamento fica numa fila e é reenviado sozinho a cada minuto. O número no ícone mostra quantos estão pendentes; as opções mostram a lista e o botão **Enviar agora** |
+| Sem conexão com o app | O salvamento (de páginas, destaques ou imagens) fica numa fila e é reenviado sozinho a cada minuto. O número no ícone mostra quantos estão pendentes; as opções mostram a lista e o botão **Enviar agora** |
+
+<p>
+  <img src="docs/screenshots/ext-popup-highlight.png" alt="Popup no modo destaque" width="32%">
+  <img src="docs/screenshots/ext-overlay-highlight.png" alt="Cartão depois de salvar um destaque pelo menu" width="66%">
+</p>
 
 Para mudar o atalho, use `chrome://extensions/shortcuts`.
 
@@ -315,13 +339,14 @@ Para mudar o atalho, use `chrome://extensions/shortcuts`.
 - **Páginas que não são artigo** (lojas, buscas, apps): só o link e os metadados são salvos.
 - **Artigos gigantes:** o HTML é descartado acima de ~3 MB e fica só o texto. Isso mantém a requisição abaixo do limite da Vercel.
 - **Segurança:** o servidor limpa o HTML de novo ao gravar.
+- **Destaques:** o contexto é o parágrafo (ou item de lista, citação...) onde está o trecho, com até ~320 caracteres de cada lado, cortado em limite de palavra. Os 64 caracteres antes e depois ficam em `metadata.prefix`/`suffix`, para reencontrar o trecho na página no futuro. Seleções dentro de iframes também funcionam.
 
 ### Permissões
 
 | Permissão | Para quê |
 |---|---|
 | `activeTab` + `scripting` | Ler a aba atual **só quando você pede** (clique, atalho ou menu). A extensão não lê nenhuma página por conta própria |
-| `contextMenus` | Itens do clique direito |
+| `contextMenus` | Itens do clique direito (página, trecho, imagem, link) |
 | `storage` | Endereço do app, token (só neste navegador, não sincroniza) e fila offline |
 | `alarms` | Reenviar a fila a cada minuto |
 | `localhost` | Falar com o app em desenvolvimento |
@@ -329,9 +354,9 @@ Para mudar o atalho, use `chrome://extensions/shortcuts`.
 
 ### Testes da extensão
 
-Os testes do extrator rodam no `pnpm test` (páginas de exemplo em `apps/extension/test/fixtures`).
+Os testes do extrator, da captura de trechos e dos dados enviados rodam no `pnpm test` (páginas de exemplo em `apps/extension/test/fixtures`).
 
-Os testes de ponta a ponta carregam a extensão num Chromium de verdade e salvam páginas no app (porta 3101). Precisam do Supabase local. Primeiro gere os dois builds:
+Os testes de ponta a ponta carregam a extensão num Chromium de verdade e salvam páginas, destaques e imagens no app (porta 3101). Como o Chromium de teste não abre menus de contexto nativos, os testes chamam direto a função que trata o clique no menu. Precisam do Supabase local. Primeiro gere os dois builds:
 
 ```bash
 pnpm --filter @symb/web build
@@ -360,6 +385,8 @@ pnpm --filter @symb/extension e2e
    ```bash
    npx supabase db push
    ```
+
+   A migração também cria o bucket privado `media`, onde ficam as cópias das imagens.
 
 2. **Vercel**: importe o repositório, com **Root Directory = `apps/web`**. Configure:
    - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY`, de Project Settings → API;

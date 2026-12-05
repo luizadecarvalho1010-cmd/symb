@@ -85,15 +85,25 @@ export const highlightCreateSchema = z.object({
   ...commonCreate,
 });
 
-export const imageCreateSchema = z.object({
-  type: z.literal("image"),
-  imageUrl: httpUrl,
-  alt: optionalText(5_000),
-  pageUrl: httpUrl.optional().nullable(),
-  pageTitle: optionalText(1_000),
-  siteName: optionalText(500),
-  ...commonCreate,
-});
+/** Imagem embutida (data:image/...;base64,...): para imagens que só existem dentro da página. */
+export const MAX_IMAGE_DATA_CHARS = 6_000_000; // ~4,4 MB de imagem; cabe no limite de requisição da Vercel
+const imageDataUrl = z
+  .string()
+  .max(MAX_IMAGE_DATA_CHARS)
+  .regex(/^data:image\/(png|jpeg|gif|webp|avif|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/, "Imagem embutida inválida");
+
+export const imageCreateSchema = z
+  .object({
+    type: z.literal("image"),
+    imageUrl: httpUrl.optional().nullable(),
+    imageData: imageDataUrl.optional().nullable(),
+    alt: optionalText(5_000),
+    pageUrl: httpUrl.optional().nullable(),
+    pageTitle: optionalText(1_000),
+    siteName: optionalText(500),
+    ...commonCreate,
+  })
+  .refine((v) => v.imageUrl || v.imageData, { message: "Informe imageUrl ou imageData", path: ["imageUrl"] });
 
 export const noteCreateSchema = z.object({
   type: z.literal("note"),

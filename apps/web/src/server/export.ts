@@ -1,6 +1,7 @@
-import { strToU8, Zip, ZipDeflate } from "fflate";
+import { strToU8, Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import TurndownService from "turndown";
 import type { Sql } from "@/lib/db";
+import { readImage } from "./media";
 
 /**
  * Exportação completa da biblioteca, em streaming (funciona com qualquer tamanho).
@@ -177,7 +178,13 @@ export function itemToMarkdown(r: Row): string {
   fm.push("---", "");
 
   const body: string[] = [`# ${displayTitle(r)}`, ""];
-  if (r.type === "image" && r.image_url) body.push(`![${String(r.image_alt ?? "")}](${String(r.image_url)})`, "");
+  const local = (path: unknown) => `../midia/${String(path).split("/").pop()}`;
+  if (r.type === "image" && (r.image_path || r.image_url)) {
+    body.push(`![${String(r.image_alt ?? "")}](${r.image_path ? local(r.image_path) : String(r.image_url)})`, "");
+  }
+  if (r.type === "link" && (r.cover_image_path || r.cover_image_url)) {
+    body.push(`![](${r.cover_image_path ? local(r.cover_image_path) : String(r.cover_image_url)})`, "");
+  }
   if (r.highlight_text) body.push(quote(String(r.highlight_text)), "");
   if (r.description && r.type === "link") body.push(`*${String(r.description).replace(/\s+/g, " ").trim()}*`, "");
   if (r.note) body.push("## Nota", "", String(r.note), "");
@@ -205,17 +212,31 @@ export async function* exportMarkdownZip(sql: Sql, userId: string): AsyncGenerat
     while (queue.length) yield queue.shift()!;
   }
 
+  const addedMedia = new Set<string>();
   addFile(
     "symb/LEIA-ME.md",
     `# Exportação do symb\n\nGerada em ${new Date().toISOString()}.\n\n` +
       "- `itens/`: um arquivo Markdown por item, com metadados no cabeçalho (front-matter YAML).\n" +
-      "- `colecoes/`: um arquivo por coleção, com links `[[...]]` para os itens.\n\n" +
+      "- `colecoes/`: um arquivo por coleção, com links `[[...]]` para os itens.\n" +
+      "- `midia/`: cópias das imagens salvas (referenciadas pelos itens).\n\n" +
       "Para uma cópia completa e reimportável (incluindo o HTML dos artigos), use a exportação JSON.\n",
   );
   yield* drain();
 
   for await (const rows of exportQuery(sql, userId).cursor(BATCH)) {
-    for (const r of rows) addFile(`symb/itens/${itemFileName(r as never)}.md`, itemToMarkdown(r));
+    for (const r of rows) {
+      addFile(`symb/itens/${itemFileName(r as never)}.md`, itemToMarkdown(r));
+      for (const path of [r.image_path, r.cover_image_path]) {
+        if (typeof path !== "string" || addedMedia.has(path)) continue;
+        addedMedia.add(path);
+        const image = await readImage(path);
+        if (!image) continue;
+        // Imagens já são comprimidas: entram no zip sem recomprimir.
+        const file = new ZipPassThrough(`symb/midia/${path.split("/").pop()}`);
+        zip.add(file);
+        file.push(new Uint8Array(image.bytes), true);
+      }
+    }
     yield* drain();
   }
 

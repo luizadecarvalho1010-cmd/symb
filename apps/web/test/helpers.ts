@@ -33,4 +33,4 @@ export function req(
   });
 }
 
-export const ctx = <P extends Record<string, string>>(params: P) => ({ params: Promise.resolve(params) });
+export const ctx = <P extends Record<string, string | string[]>>(params: P) => ({ params: Promise.resolve(params) });

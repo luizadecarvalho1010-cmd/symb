@@ -60,8 +60,8 @@ export default async function ItemPage({ params }: Props) {
           ) : (
             <TitleEditor key={item.id} id={item.id} title={item.title} placeholder={itemTitle(item)} />
           )}
-          {item.highlightContext && (
-            <p className="font-serif text-[1.02rem] italic leading-relaxed text-muted">…{item.highlightContext}…</p>
+          {item.highlightContext && item.highlightText && (
+            <HighlightContext context={item.highlightContext} text={item.highlightText} />
           )}
           {item.url && (
             <a
@@ -120,6 +120,21 @@ export default async function ItemPage({ params }: Props) {
         </div>
       </aside>
     </article>
+  );
+}
+
+/** O parágrafo de onde o trecho saiu, com o trecho marcado. */
+function HighlightContext({ context, text }: { context: string; text: string }) {
+  const at = context.indexOf(text);
+  if (at < 0 || context.trim() === text.trim()) return null;
+  return (
+    <p className="max-w-[680px] font-serif text-[1.05rem] leading-relaxed text-muted">
+      <span className="mr-1 font-sans text-[11.5px] font-medium uppercase not-italic tracking-[0.08em]">No texto</span>
+      {at > 0 && "…"}
+      {context.slice(0, at)}
+      <mark className="rounded-sm bg-accent-soft px-0.5 text-ink">{text}</mark>
+      {context.slice(at + text.length)}…
+    </p>
   );
 }
 

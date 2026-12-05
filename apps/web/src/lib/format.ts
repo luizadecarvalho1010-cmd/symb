@@ -46,9 +46,15 @@ export function itemTitle(item: Pick<ItemSummary, "type" | "title" | "highlightT
   return hostname(item.url) ?? TYPE_LABEL[item.type];
 }
 
-/** Fonte da imagem principal do card (cópia no Storage na etapa d; por ora a URL original). */
-export function itemImage(item: Pick<ItemSummary, "type" | "imageUrl" | "coverImageUrl">): string | null {
-  return item.type === "image" ? item.imageUrl : item.coverImageUrl;
+/** Endereço pelo qual o app serve uma imagem copiada para o Storage. */
+export const mediaUrl = (path: string) => `/api/media/${path}`;
+
+/** Imagem principal do card: a cópia guardada, se já existe; senão, a original. */
+export function itemImage(
+  item: Pick<ItemSummary, "type" | "imageUrl" | "imagePath" | "coverImageUrl" | "coverImagePath">,
+): string | null {
+  if (item.type === "image") return item.imagePath ? mediaUrl(item.imagePath) : item.imageUrl;
+  return item.coverImagePath ? mediaUrl(item.coverImagePath) : item.coverImageUrl;
 }
 
 export function sourceLabel(item: Pick<ItemSummary, "siteName" | "url" | "author">): string | null {

@@ -5,7 +5,8 @@ import { TagInput } from "@/components/TagInput";
 import { apiRequest } from "@/lib/api";
 import type { PageData } from "@/lib/extract";
 import { flushQueue } from "@/lib/queue";
-import { extractFromTab, fallbackPage, saveLink } from "@/lib/save";
+import { extractFromTab, fallbackPage, saveHighlight, saveLink, selectionFromTab } from "@/lib/save";
+import type { SelectionData } from "@/lib/selection";
 import { getSettings, type Settings } from "@/lib/settings";
 
 type State =
@@ -15,7 +16,7 @@ type State =
   | { kind: "error"; message: string }
   | { kind: "ready" }
   | { kind: "saving" }
-  | { kind: "saved"; itemId: string; updated: boolean }
+  | { kind: "saved"; itemId: string; label: string }
   | { kind: "queued" };
 
 const dateFmt = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", year: "numeric" });
@@ -36,6 +37,10 @@ export function Popup() {
   const [allTags, setAllTags] = useState<string[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [lookupError, setLookupError] = useState<string | null>(null);
+  const [selection, setSelection] = useState<SelectionData | null>(null);
+  const [highlightCount, setHighlightCount] = useState(0);
+  /** Com texto selecionado, o popup salva o destaque; dá para trocar para a página inteira. */
+  const [mode, setMode] = useState<"link" | "highlight">("link");
 
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
@@ -52,25 +57,28 @@ export function Popup() {
       void flushQueue(); // aproveita para enviar o que ficou pendente
 
       const tab = await targetTab();
-      const data = (tab?.id !== undefined ? await extractFromTab(tab.id) : null) ?? fallbackPage(tab ?? {});
+      const [extracted, selected] =
+        tab?.id !== undefined ? await Promise.all([extractFromTab(tab.id), selectionFromTab(tab.id)]) : [null, null];
+      const data = extracted ?? fallbackPage(tab ?? {});
       if (!data) return setState({ kind: "unsupported" });
       setPage(data);
       setTitle(data.title ?? "");
+      setSelection(selected);
+      if (selected) setMode("highlight");
       setState({ kind: "ready" });
 
       // Em paralelo: já está salvo? quais tags e coleções existem?
       const [lookup, tagList, collectionList] = await Promise.allSettled([
-        apiRequest<{ item: ItemSummary | null }>(s, `/api/items/lookup?url=${encodeURIComponent(data.url)}`),
+        apiRequest<{ item: ItemSummary | null; highlightCount: number }>(s, `/api/items/lookup?url=${encodeURIComponent(data.url)}`),
         apiRequest<{ tags: Tag[] }>(s, "/api/tags"),
         apiRequest<{ collections: Collection[] }>(s, "/api/collections"),
       ]);
+      if (lookup.status === "fulfilled") setHighlightCount(lookup.value.highlightCount ?? 0);
       if (lookup.status === "fulfilled" && lookup.value.item) {
         const item = lookup.value.item;
         setExisting(item);
         setTitle(item.title ?? data.title ?? "");
-        setNote(item.note ?? "");
-        setTags(item.tags.map((t) => t.name));
-        setCollectionIds(item.collections.map((c) => c.id));
+        if (!selected) fillFrom(item);
       } else if (lookup.status === "rejected") {
         setLookupError(lookup.reason instanceof Error ? lookup.reason.message : "Sem conexão com o symb");
       }
@@ -83,10 +91,33 @@ export function Popup() {
     if (state.kind === "ready") noteRef.current?.focus();
   }, [state.kind]);
 
+  /** Nota, tags e coleções: as da página (modo página) ou em branco (destaque novo). */
+  function fillFrom(item: ItemSummary | null) {
+    setNote(item?.note ?? "");
+    setTags(item?.tags.map((t) => t.name) ?? []);
+    setCollectionIds(item?.collections.map((c) => c.id) ?? []);
+  }
+  const switchMode = (next: "link" | "highlight") => {
+    setMode(next);
+    fillFrom(next === "link" ? existing : null);
+    noteRef.current?.focus();
+  };
+
   const save = async () => {
     if (!settings || !page || state.kind === "saving") return;
     setState({ kind: "saving" });
     try {
+      if (mode === "highlight" && selection) {
+        const result = await saveHighlight(settings, { ...page, title: title.trim() || page.title }, selection, {
+          note,
+          tags,
+          collectionIds,
+        });
+        if (result.status === "queued") return setState({ kind: "queued" });
+        setState({ kind: "saved", itemId: result.item.id, label: "Destaque salvo" });
+        setTimeout(() => window.close(), 1600);
+        return;
+      }
       const result = await saveLink(settings, page, {
         title,
         note,
@@ -95,7 +126,7 @@ export function Popup() {
         existingId: existing?.id,
       });
       if (result.status === "queued") return setState({ kind: "queued" });
-      setState({ kind: "saved", itemId: result.item.id, updated: Boolean(existing) || result.deduped });
+      setState({ kind: "saved", itemId: result.item.id, label: existing || result.deduped ? "Atualizado" : "Salvo" });
       setTimeout(() => window.close(), 1600);
     } catch (err) {
       setState({ kind: "error", message: err instanceof Error ? err.message : "Erro ao salvar" });
@@ -176,7 +207,7 @@ export function Popup() {
     return (
       <div className="done" role="status">
         <div className="check">✓</div>
-        <p className="serif" style={{ margin: 0, fontSize: 18 }}>{state.updated ? "Atualizado" : "Salvo"}</p>
+        <p className="serif" style={{ margin: 0, fontSize: 18 }}>{state.label}</p>
         <button className="btn-quiet btn" onClick={() => openInApp(`/items/${state.itemId}`)}>
           Abrir no symb ↗
         </button>
@@ -212,6 +243,7 @@ export function Popup() {
         {existing ? (
           <span className="status saved" data-testid="already-saved">
             Já salvo em {dateFmt.format(new Date(existing.createdAt))}
+            {highlightCount ? ` · ${highlightCount} ${highlightCount === 1 ? "destaque" : "destaques"}` : ""}
           </span>
         ) : null}
       </div>
@@ -243,7 +275,24 @@ export function Popup() {
         </div>
       )}
 
-      {page && !page.contentText && (
+      {selection && (
+        <div className="selection">
+          {mode === "highlight" ? (
+            <blockquote className="quote" data-testid="selection-quote">
+              {selection.text}
+            </blockquote>
+          ) : null}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => switchMode(mode === "highlight" ? "link" : "highlight")}
+          >
+            {mode === "highlight" ? "Salvar a página inteira em vez do trecho" : "Salvar só o trecho selecionado"}
+          </button>
+        </div>
+      )}
+
+      {page && !page.contentText && mode === "link" && (
         <p className="hint" style={{ margin: 0 }}>
           Não parece um artigo: serão salvos o link e as informações da página.
         </p>
@@ -252,7 +301,7 @@ export function Popup() {
       <textarea
         ref={noteRef}
         className="field note"
-        placeholder="Uma nota (opcional): por que isto importa?"
+        placeholder={mode === "highlight" ? "O que este trecho te fez pensar? (opcional)" : "Uma nota (opcional): por que isto importa?"}
         aria-label="Nota"
         value={note}
         onChange={(e) => setNote(e.target.value)}
@@ -319,7 +368,7 @@ export function Popup() {
           Abrir symb
         </button>
         <button type="submit" className="btn" disabled={saving}>
-          {saving ? "Salvando…" : existing ? "Atualizar" : "Salvar"}
+          {saving ? "Salvando…" : mode === "highlight" ? "Salvar destaque" : existing ? "Atualizar" : "Salvar"}
         </button>
       </div>
     </form>

@@ -22,6 +22,8 @@ export default defineConfig({
   webServer: {
     command: `pnpm exec next start -p ${APP_PORT}`,
     cwd: "../web",
+    // As imagens de teste ficam em localhost, que o app bloqueia em produção.
+    env: { MEDIA_ALLOW_PRIVATE_HOSTS: "1" },
     url: `http://localhost:${APP_PORT}/login`,
     reuseExistingServer: false,
     timeout: 60_000,

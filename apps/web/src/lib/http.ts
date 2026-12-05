@@ -3,7 +3,7 @@ import type { ApiError } from "@symb/shared";
 import { authenticate, type AuthContext } from "./auth";
 import { HttpError, badRequest } from "./errors";
 
-type RouteParams = Record<string, string>;
+type RouteParams = Record<string, string | string[]>;
 type Handler<P extends RouteParams> = (ctx: {
   request: Request;
   auth: AuthContext;

@@ -1,0 +1,33 @@
+{
+  "name": "@symb/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "postinstall": "wxt prepare",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@symb/shared": "workspace:*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/jsdom": "^21.1.7",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@wxt-dev/module-react": "^1.2.0",
+    "jsdom": "^27.0.0",
+    "postgres": "^3.4.7",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0",
+    "wxt": "^0.21.0"
+  }
+}

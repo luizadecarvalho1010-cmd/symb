@@ -135,6 +135,18 @@ describe("itens", () => {
     expect(note.data.item.note).toBe("Ideia solta");
   });
 
+  it("limpa o HTML do artigo ao salvar", async () => {
+    const { data } = await post<CreateItemResult>({
+      type: "link",
+      url: "https://limpo.com/a",
+      contentHtml: '<p onclick="x()">oi</p><script>alert(1)</script><img src="https://a.com/i.png">',
+    });
+    const res = await itemRoute.GET(req("GET", "/", { token: me.token }), ctx({ id: data.item.id }));
+    const item = (await res.json()) as Item;
+    expect(item.contentHtml).not.toMatch(/script|onclick/);
+    expect(item.contentHtml).toContain("<p>oi</p>");
+  });
+
   it("valida o corpo", async () => {
     const bad = await post<{ error: { code: string } }>({ type: "link", url: "ftp://x" });
     expect(bad.status).toBe(400);

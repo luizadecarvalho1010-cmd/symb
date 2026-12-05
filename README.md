@@ -2,7 +2,7 @@
 
 Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (links, trechos, imagens, notas), reencontre depois e descubra conexões entre elas. Uso pessoal, um único usuário, **sem limite de itens**.
 
-> Status: **etapas (a) e (b) concluídas**: banco de dados, API e app web. A extensão do navegador chega na etapa (c).
+> Status: **etapas (a), (b) e (c) concluídas**: banco de dados, API, app web e extensão do Chrome salvando páginas. Destaques e imagens chegam na etapa (d).
 
 <p>
   <img src="docs/screenshots/02a-library-mixed.png" alt="Biblioteca" width="49%">
@@ -13,7 +13,7 @@ Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (link
 |---|---|---|
 | (a) | Backend + modelo de dados | ✅ |
 | (b) | App web básico (login, grid, detalhe, coleções/tags, exportar) | ✅ |
-| (c) | Extensão do Chrome salvando links | ⏳ |
+| (c) | Extensão do Chrome salvando links | ✅ |
 | (d) | Highlights e imagens | ⏳ |
 | (e) | Busca de texto | ⏳ |
 | (f) | Embeddings, relacionados, busca semântica e shuffle | ⏳ |
@@ -23,6 +23,11 @@ Sua biblioteca pessoal de ideias: salve qualquer coisa interessante da web (link
 ```
 symb/
 ├── apps/
+│   ├── extension/           Extensão do Chrome (Manifest V3, WXT + React)
+│   │   ├── src/entrypoints/ popup, opções, service worker, extrator injetado na página
+│   │   ├── src/lib/         extração do artigo, API, fila offline, configurações
+│   │   ├── test/            testes do extrator (com páginas de exemplo)
+│   │   └── e2e/             testes com a extensão carregada num Chromium
 │   └── web/                 Next.js (App Router): API + interface
 │       ├── src/app/(app)/   Páginas com login (biblioteca, item, coleções, tags, shuffle, configurações)
 │       ├── src/app/login/   Login por link mágico
@@ -266,14 +271,81 @@ O schema completo está em `supabase/migrations/20261205000000_init.sql`:
 
 Não há limite de quantidade de itens. Os tamanhos máximos por campo (ex.: 5 MB de HTML por artigo) só evitam requisições absurdas.
 
-## Extensão do Chrome (modo desenvolvedor)
+## Extensão do Chrome
 
-*(A extensão chega na etapa (c); o passo a passo abaixo fica valendo a partir dela.)*
+### Instalar em modo desenvolvedor
 
-1. Gere a extensão com `pnpm --filter @symb/extension build`.
+1. Gere a extensão:
+
+   ```bash
+   pnpm --filter @symb/extension build
+   ```
+
 2. No Chrome, abra `chrome://extensions` e ative o **Modo do desenvolvedor** (canto superior direito).
 3. Clique em **Carregar sem compactação** e escolha a pasta `apps/extension/.output/chrome-mv3`.
-4. Nas opções da extensão, informe a URL do app e um token pessoal.
+4. A página de opções abre sozinha. Informe:
+   - **Endereço do app**: `http://localhost:3000` (local) ou a URL do seu deploy;
+   - **Token pessoal**: crie em **Configurações → Extensão do navegador**, no app.
+
+   Clique em **Salvar e testar**. Se o endereço não for `localhost`, o Chrome pede permissão para a extensão falar com aquele domínio (só com ele).
+5. Fixe o ícone na barra (ícone de quebra-cabeça → alfinete) para ter o botão sempre à mão.
+
+Depois de mudar o código, rode o build de novo e clique em ↻ no card da extensão em `chrome://extensions`. Para desenvolver com recarga automática, use `pnpm --filter @symb/extension dev`: ele abre um Chrome separado com a extensão.
+
+Funciona também em Edge, Brave, Arc e outros navegadores baseados no Chromium.
+
+### Como usar
+
+| Ação | O que acontece |
+|---|---|
+| Clicar no ícone (ou **Alt+Shift+S**) | Abre o popup com título, site e tempo de leitura. Você adiciona nota, tags (com sugestões das que já existem) e coleções (dá para criar uma nova ali mesmo). **⌘/Ctrl+Enter** salva |
+| Página que já está na biblioteca | O popup avisa "Já salvo em…" e traz nota, tags e coleções atuais. **Atualizar** grava o formulário como está (inclusive removendo tags) |
+| Clique direito na página → *Salvar esta página no symb* | Salva direto, sem abrir nada; o ícone mostra ✓ |
+| Clique direito num link → *Salvar link no symb* | Salva o endereço do link sem abrir a página |
+| Sem conexão com o app | O salvamento fica numa fila e é reenviado sozinho a cada minuto. O número no ícone mostra quantos estão pendentes; as opções mostram a lista e o botão **Enviar agora** |
+
+Para mudar o atalho, use `chrome://extensions/shortcuts`.
+
+### Como a extração funciona
+
+- A extensão lê a página **já aberta no seu navegador**. Por isso pega o texto completo de posts do Substack para assinantes que você pode ler (um servidor buscando a URL só veria o paywall).
+- **Metadados:** vêm das tags `og:*` e `twitter:*`, do JSON-LD (autor, data de publicação, editora) e da URL canônica. A canônica é ignorada quando aponta para a página inicial.
+- **Texto principal:** extraído com o Mozilla Readability, o mesmo do modo leitura do Firefox.
+- **No Substack:** antes da extração, são removidos convites para assinar, botões, rodapé e comentários. Isso vale também para domínios próprios; o Substack é reconhecido pela CDN dele.
+- **Páginas que não são artigo** (lojas, buscas, apps): só o link e os metadados são salvos.
+- **Artigos gigantes:** o HTML é descartado acima de ~3 MB e fica só o texto. Isso mantém a requisição abaixo do limite da Vercel.
+- **Segurança:** o servidor limpa o HTML de novo ao gravar.
+
+### Permissões
+
+| Permissão | Para quê |
+|---|---|
+| `activeTab` + `scripting` | Ler a aba atual **só quando você pede** (clique, atalho ou menu). A extensão não lê nenhuma página por conta própria |
+| `contextMenus` | Itens do clique direito |
+| `storage` | Endereço do app, token (só neste navegador, não sincroniza) e fila offline |
+| `alarms` | Reenviar a fila a cada minuto |
+| `localhost` | Falar com o app em desenvolvimento |
+| Domínio do seu app | Pedido nas opções, só para o endereço que você informar |
+
+### Testes da extensão
+
+Os testes do extrator rodam no `pnpm test` (páginas de exemplo em `apps/extension/test/fixtures`).
+
+Os testes de ponta a ponta carregam a extensão num Chromium de verdade e salvam páginas no app (porta 3101). Precisam do Supabase local. Primeiro gere os dois builds:
+
+```bash
+pnpm --filter @symb/web build
+```
+
+```bash
+pnpm --filter @symb/extension build
+```
+
+Depois rode os testes:
+
+```bash
+pnpm --filter @symb/extension e2e
+```
 
 ## Deploy (Supabase + Vercel)
 

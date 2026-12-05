@@ -10,6 +10,7 @@ import {
 } from "@symb/shared";
 import type { Sql } from "@/lib/db";
 import { badRequest, notFound } from "@/lib/errors";
+import { sanitizeArticle } from "@/lib/sanitize";
 import { decodeCursor, encodeCursor } from "./cursor";
 
 type Tx = Sql; // postgres.TransactionSql tem a mesma interface de consulta
@@ -273,7 +274,7 @@ async function upsertLink(tx: Tx, userId: string, f: LinkFields): Promise<{ id: 
                                    published_at, cover_image_url, content_html, content_text, note, metadata)
     values (${userId}, 'link', ${f.url}, ${normalizeUrl(f.url)}, ${f.title ?? null}, ${f.description ?? null},
             ${f.siteName ?? null}, ${f.author ?? null}, ${f.publishedAt ?? null}, ${f.coverImageUrl ?? null},
-            ${f.contentHtml ?? null}, ${f.contentText ?? null}, ${f.note ?? null},
+            ${f.contentHtml ? sanitizeArticle(f.contentHtml) : null}, ${f.contentText ?? null}, ${f.note ?? null},
             ${tx.json((f.metadata ?? {}) as never)})
     on conflict (user_id, url_normalized) where type = 'link'
     do update set
